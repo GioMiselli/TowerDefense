@@ -1,10 +1,6 @@
 file(REMOVE_RECURSE
   "CMakeFiles/td_demo.dir/src/game/Game.cpp.o"
   "CMakeFiles/td_demo.dir/src/game/Game.cpp.o.d"
-  "CMakeFiles/td_demo.dir/src/game/Grid.cpp.o"
-  "CMakeFiles/td_demo.dir/src/game/Grid.cpp.o.d"
-  "CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o"
-  "CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o.d"
   "CMakeFiles/td_demo.dir/src/main.cpp.o"
   "CMakeFiles/td_demo.dir/src/main.cpp.o.d"
   "CMakeFiles/td_demo.dir/src/render/Camera.cpp.o"

@@ -20,8 +20,6 @@ add_executable(td_demo
     src/render/Mesh.cpp
     src/render/Camera.cpp
     src/render/Renderer.cpp
-    src/game/Grid.cpp
-    src/game/WaveManager.cpp
     src/game/Game.cpp
 )
 

@@ -142,38 +142,10 @@ CMakeFiles/td_demo.dir/src/render/Renderer.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/td_demo.dir/src/render/Renderer.cpp.s"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/giorgio/Development/TowerDefense/TowerDefense/src/render/Renderer.cpp -o CMakeFiles/td_demo.dir/src/render/Renderer.cpp.s
 
-CMakeFiles/td_demo.dir/src/game/Grid.cpp.o: CMakeFiles/td_demo.dir/flags.make
-CMakeFiles/td_demo.dir/src/game/Grid.cpp.o: /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp
-CMakeFiles/td_demo.dir/src/game/Grid.cpp.o: CMakeFiles/td_demo.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building CXX object CMakeFiles/td_demo.dir/src/game/Grid.cpp.o"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/td_demo.dir/src/game/Grid.cpp.o -MF CMakeFiles/td_demo.dir/src/game/Grid.cpp.o.d -o CMakeFiles/td_demo.dir/src/game/Grid.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp
-
-CMakeFiles/td_demo.dir/src/game/Grid.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/td_demo.dir/src/game/Grid.cpp.i"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp > CMakeFiles/td_demo.dir/src/game/Grid.cpp.i
-
-CMakeFiles/td_demo.dir/src/game/Grid.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/td_demo.dir/src/game/Grid.cpp.s"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp -o CMakeFiles/td_demo.dir/src/game/Grid.cpp.s
-
-CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o: CMakeFiles/td_demo.dir/flags.make
-CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o: /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp
-CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o: CMakeFiles/td_demo.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building CXX object CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o -MF CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o.d -o CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp
-
-CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.i"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp > CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.i
-
-CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.s"
-	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp -o CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.s
-
 CMakeFiles/td_demo.dir/src/game/Game.cpp.o: CMakeFiles/td_demo.dir/flags.make
 CMakeFiles/td_demo.dir/src/game/Game.cpp.o: /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Game.cpp
 CMakeFiles/td_demo.dir/src/game/Game.cpp.o: CMakeFiles/td_demo.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Building CXX object CMakeFiles/td_demo.dir/src/game/Game.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building CXX object CMakeFiles/td_demo.dir/src/game/Game.cpp.o"
 	/usr/bin/c++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/td_demo.dir/src/game/Game.cpp.o -MF CMakeFiles/td_demo.dir/src/game/Game.cpp.o.d -o CMakeFiles/td_demo.dir/src/game/Game.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Game.cpp
 
 CMakeFiles/td_demo.dir/src/game/Game.cpp.i: cmake_force
@@ -191,8 +163,6 @@ td_demo_OBJECTS = \
 "CMakeFiles/td_demo.dir/src/render/Mesh.cpp.o" \
 "CMakeFiles/td_demo.dir/src/render/Camera.cpp.o" \
 "CMakeFiles/td_demo.dir/src/render/Renderer.cpp.o" \
-"CMakeFiles/td_demo.dir/src/game/Grid.cpp.o" \
-"CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o" \
 "CMakeFiles/td_demo.dir/src/game/Game.cpp.o"
 
 # External object files for target td_demo
@@ -203,15 +173,13 @@ td_demo: CMakeFiles/td_demo.dir/src/render/Shader.cpp.o
 td_demo: CMakeFiles/td_demo.dir/src/render/Mesh.cpp.o
 td_demo: CMakeFiles/td_demo.dir/src/render/Camera.cpp.o
 td_demo: CMakeFiles/td_demo.dir/src/render/Renderer.cpp.o
-td_demo: CMakeFiles/td_demo.dir/src/game/Grid.cpp.o
-td_demo: CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o
 td_demo: CMakeFiles/td_demo.dir/src/game/Game.cpp.o
 td_demo: CMakeFiles/td_demo.dir/build.make
 td_demo: libglad.a
 td_demo: /opt/homebrew/lib/libglfw.3.5.dylib
 td_demo: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/OpenGL.framework
 td_demo: CMakeFiles/td_demo.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_9) "Linking CXX executable td_demo"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/giorgio/Development/TowerDefense/TowerDefense/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Linking CXX executable td_demo"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/td_demo.dir/link.txt --verbose=$(VERBOSE)
 
 # Rule to build all files generated by this target.

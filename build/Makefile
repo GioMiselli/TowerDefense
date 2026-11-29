@@ -190,54 +190,6 @@ src/game/Game.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/Game.cpp.s
 .PHONY : src/game/Game.cpp.s
 
-src/game/Grid.o: src/game/Grid.cpp.o
-.PHONY : src/game/Grid.o
-
-# target to build an object file
-src/game/Grid.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/Grid.cpp.o
-.PHONY : src/game/Grid.cpp.o
-
-src/game/Grid.i: src/game/Grid.cpp.i
-.PHONY : src/game/Grid.i
-
-# target to preprocess a source file
-src/game/Grid.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/Grid.cpp.i
-.PHONY : src/game/Grid.cpp.i
-
-src/game/Grid.s: src/game/Grid.cpp.s
-.PHONY : src/game/Grid.s
-
-# target to generate assembly for a file
-src/game/Grid.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/Grid.cpp.s
-.PHONY : src/game/Grid.cpp.s
-
-src/game/WaveManager.o: src/game/WaveManager.cpp.o
-.PHONY : src/game/WaveManager.o
-
-# target to build an object file
-src/game/WaveManager.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o
-.PHONY : src/game/WaveManager.cpp.o
-
-src/game/WaveManager.i: src/game/WaveManager.cpp.i
-.PHONY : src/game/WaveManager.i
-
-# target to preprocess a source file
-src/game/WaveManager.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.i
-.PHONY : src/game/WaveManager.cpp.i
-
-src/game/WaveManager.s: src/game/WaveManager.cpp.s
-.PHONY : src/game/WaveManager.s
-
-# target to generate assembly for a file
-src/game/WaveManager.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/td_demo.dir/build.make CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.s
-.PHONY : src/game/WaveManager.cpp.s
-
 src/main.o: src/main.cpp.o
 .PHONY : src/main.o
 
@@ -374,12 +326,6 @@ help:
 	@echo "... src/game/Game.o"
 	@echo "... src/game/Game.i"
 	@echo "... src/game/Game.s"
-	@echo "... src/game/Grid.o"
-	@echo "... src/game/Grid.i"
-	@echo "... src/game/Grid.s"
-	@echo "... src/game/WaveManager.o"
-	@echo "... src/game/WaveManager.i"
-	@echo "... src/game/WaveManager.s"
 	@echo "... src/main.o"
 	@echo "... src/main.i"
 	@echo "... src/main.s"

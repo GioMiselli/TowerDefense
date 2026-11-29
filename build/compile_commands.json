@@ -37,18 +37,6 @@
 },
 {
   "directory": "/Users/giorgio/Development/TowerDefense/TowerDefense/build",
-  "command": "/usr/bin/c++ -DGL_SILENCE_DEPRECATION -DSHADER_DIR=\\\"/Users/giorgio/Development/TowerDefense/TowerDefense/shaders/\\\" -I/Users/giorgio/Development/TowerDefense/TowerDefense/src -I/Users/giorgio/Development/TowerDefense/TowerDefense/external -I/Users/giorgio/Development/TowerDefense/TowerDefense/external/glad/include -isystem /opt/homebrew/include -iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks -g -std=gnu++17 -arch arm64 -Wall -Wextra -o CMakeFiles/td_demo.dir/src/game/Grid.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp",
-  "file": "/Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Grid.cpp",
-  "output": "CMakeFiles/td_demo.dir/src/game/Grid.cpp.o"
-},
-{
-  "directory": "/Users/giorgio/Development/TowerDefense/TowerDefense/build",
-  "command": "/usr/bin/c++ -DGL_SILENCE_DEPRECATION -DSHADER_DIR=\\\"/Users/giorgio/Development/TowerDefense/TowerDefense/shaders/\\\" -I/Users/giorgio/Development/TowerDefense/TowerDefense/src -I/Users/giorgio/Development/TowerDefense/TowerDefense/external -I/Users/giorgio/Development/TowerDefense/TowerDefense/external/glad/include -isystem /opt/homebrew/include -iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks -g -std=gnu++17 -arch arm64 -Wall -Wextra -o CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp",
-  "file": "/Users/giorgio/Development/TowerDefense/TowerDefense/src/game/WaveManager.cpp",
-  "output": "CMakeFiles/td_demo.dir/src/game/WaveManager.cpp.o"
-},
-{
-  "directory": "/Users/giorgio/Development/TowerDefense/TowerDefense/build",
   "command": "/usr/bin/c++ -DGL_SILENCE_DEPRECATION -DSHADER_DIR=\\\"/Users/giorgio/Development/TowerDefense/TowerDefense/shaders/\\\" -I/Users/giorgio/Development/TowerDefense/TowerDefense/src -I/Users/giorgio/Development/TowerDefense/TowerDefense/external -I/Users/giorgio/Development/TowerDefense/TowerDefense/external/glad/include -isystem /opt/homebrew/include -iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks -g -std=gnu++17 -arch arm64 -Wall -Wextra -o CMakeFiles/td_demo.dir/src/game/Game.cpp.o -c /Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Game.cpp",
   "file": "/Users/giorgio/Development/TowerDefense/TowerDefense/src/game/Game.cpp",
   "output": "CMakeFiles/td_demo.dir/src/game/Game.cpp.o"
