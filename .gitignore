@@ -1,0 +1,6 @@
+build/
+TowerDefense
+TowerDefense.exe
+Debug/
+Release/
+.DS_Store

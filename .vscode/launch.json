@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug td_demo (macOS, CodeLLDB)",
+            "name": "Debug (macOS, CodeLLDB)",
             "type": "lldb",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",
@@ -11,12 +11,22 @@
             "preLaunchTask": "CMake: build del target selezionato"
         },
         {
-            "name": "Debug td_demo (Windows, MSVC)",
+            "name": "Debug (Windows, MSVC)",
             "type": "cppvsdbg",
             "request": "launch",
             "program": "${command:cmake.launchTargetPath}",
             "args": [],
             "cwd": "${workspaceFolder}",
+            "preLaunchTask": "CMake: build del target selezionato"
+        },
+        {
+            "name": "Debug (Windows, MinGW)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${command:cmake.launchTargetPath}",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
             "preLaunchTask": "CMake: build del target selezionato"
         }
     ]
