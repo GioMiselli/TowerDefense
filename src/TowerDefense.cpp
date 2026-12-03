@@ -50,7 +50,7 @@ struct Enemy {
 const int   TOTAL_ENEMIES  = 10;     //Numero di nemici da spawnare nel round
 const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
-const float ENEMY_SIZE     = 0.5f;   // lato del quadratino, in celle
+const float ENEMY_SIZE     = 1.0f;   // lato del quadratino, in celle
 const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
 
 // Percorso fisso, scritto come centri delle caselle (col + 0.5, riga + 0.5):
@@ -78,7 +78,7 @@ struct Tower {
 const int   TOWER_RANGE         = 1;     // raggio in celle: colpisce le celle intorno (area 3x3)
 const int   TOWER_DAMAGE        = 1;     // vita tolta a ogni colpo
 const float TOWER_FIRE_INTERVAL = 0.8f;  // secondi tra due colpi della stessa torre
-const float TOWER_SIZE          = 0.6f;  // lato del quadratino, in celle
+const float TOWER_SIZE          = 1.0f;  // lato del quadratino, in celle
 
 std::vector<Tower> towers;
 
