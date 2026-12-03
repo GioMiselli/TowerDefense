@@ -22,5 +22,5 @@ else()
     target_link_libraries(TowerDefense PRIVATE glfw OpenGL::GL)
 endif()
 
-target_compile_definitions(TowerDefense PRIVATE GL_SILENCE_DEPRECATION)
+target_compile_definitions(TowerDefense PRIVATE GL_SILENCE_DEPRECATION SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders/")
 set_target_properties(TowerDefense PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

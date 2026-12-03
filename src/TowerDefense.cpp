@@ -29,6 +29,99 @@ std::vector<float> makeGrid(int rows, int cols)
     return v;
 }
 
+// makeCell: quadrato unitario CENTRATO nell'origine, 2 triangoli (GL_TRIANGLES).
+// Serve per disegnare qualsiasi cosa "piena" (nemici, torri, base, caselle colorate):
+// si riusa lo stesso quad cambiando solo posizione, dimensione e colore.
+std::vector<float> makeCell()
+{
+    return { -0.5f, -0.5f,   0.5f, -0.5f,   0.5f, 0.5f,
+             -0.5f, -0.5f,   0.5f,  0.5f,  -0.5f, 0.5f };
+}
+
+// ---------------------------------------------------------------
+// NEMICI. Tutto in "spazio griglia": 1 unità = 1 cella, origine in basso a sinistra.
+// Il percorso è scritto in caselle (col, riga) e convertito nei centri delle caselle,
+// così i nemici restano allineati alla griglia qualunque sia la sua dimensione sullo schermo.
+// ---------------------------------------------------------------
+struct Enemy {
+    glm::vec2 position;   // posizione attuale (spazio griglia)
+    int   waypointIndex;  // indice del prossimo waypoint da raggiungere
+    float speed;          // celle al secondo
+    bool  alive;          // false = arrivato alla fine (o morto): va ignorato
+};
+
+const int   TOTAL_ENEMIES  = 10;
+const float SPAWN_INTERVAL = 1.5f;   // secondi tra due nemici
+const float ENEMY_SPEED    = 2.0f;   // celle al secondo
+const float ENEMY_SIZE     = 0.5f;   // lato del quadratino, in celle
+
+std::vector<glm::vec2> waypoints;    // percorso fisso (almeno 2 punti)
+std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non più vivi)
+int   enemiesSpawned = 0;
+float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasce subito
+
+// cellCenter: centro della casella (col, riga) in spazio griglia.
+glm::vec2 cellCenter(int col, int row)
+{
+    return glm::vec2(col + 0.5f, row + 0.5f);
+}
+
+// spawnEnemy: crea un nemico sul primo waypoint, diretto al secondo.
+void spawnEnemy()
+{
+    Enemy e;
+    e.position = waypoints[0];
+    e.waypointIndex = 1;
+    e.speed = ENEMY_SPEED;
+    e.alive = true;
+    enemies.push_back(e);
+    enemiesSpawned++;
+}
+
+// updateSpawner: cronometro basato su dt (secondi reali), non sui frame.
+void updateSpawner(float dt)
+{
+    if (enemiesSpawned >= TOTAL_ENEMIES) return;
+    spawnTimer += dt;
+    if (spawnTimer >= SPAWN_INTERVAL) {
+        spawnTimer -= SPAWN_INTERVAL;
+        spawnEnemy();
+    }
+}
+
+// updateEnemies: sposta ogni nemico vivo verso il suo waypoint, senza superarlo.
+void updateEnemies(float dt)
+{
+    for (Enemy& e : enemies) {
+        if (!e.alive) continue;
+        glm::vec2 dir = waypoints[e.waypointIndex] - e.position;
+        float dist = glm::length(dir);
+        float step = e.speed * dt;
+        if (dist <= step) {
+            e.position = waypoints[e.waypointIndex];   // arrivo esatto
+            e.waypointIndex++;
+            if (e.waypointIndex >= (int)waypoints.size())
+                e.alive = false;                       // fine del percorso (qui: danno alla base)
+        } else {
+            e.position += (dir / dist) * step;
+        }
+    }
+}
+
+// drawQuad: disegna il quad unitario in una posizione (spazio griglia), con lato e colore dati.
+// gridModel porta lo spazio griglia in pixel. Ordine: translate * scale (prima si scala, poi si sposta).
+// Riutilizzabile da torri, base, caselle evidenziate.
+void drawQuad(Shader& shader, unsigned int VAO, const glm::mat4& gridModel,
+              glm::vec2 pos, float size, glm::vec3 color)
+{
+    glm::mat4 m = glm::translate(gridModel, glm::vec3(pos, 0.0f));
+    m = glm::scale(m, glm::vec3(size, size, 1.0f));
+    shader.setMat4("model", m);
+    shader.setVec3("color", color);
+    glBindVertexArray(VAO);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
 void key_callback(GLFWwindow* w, int key, int scancode, int action, int mods)
 {
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
@@ -58,7 +151,8 @@ int main()
 //---------------------------------------------------------
 
 // --- Percorsi shader ---
-    Shader shader("shaders/td.vs", "shaders/td.fs");
+    // SHADER_DIR è definito in CMakeLists.txt (percorso assoluto): funziona da qualunque cartella
+    Shader shader(SHADER_DIR "td.vs", SHADER_DIR "td.fs");
 
 
 // --- VAO/VBO ---
@@ -77,8 +171,32 @@ int main()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
+    // --- VAO/VBO del quad unitario (nemici e, in futuro, torri/base) ---
+    unsigned int quadVAO, quadVBO;
+    glGenVertexArrays(1, &quadVAO);
+    glGenBuffers(1, &quadVBO);
+    glBindVertexArray(quadVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+    std::vector<float> quad = makeCell();
+    glBufferData(GL_ARRAY_BUFFER, quad.size() * sizeof(float), quad.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    // --- Percorso dei nemici, in caselle (col, riga) ---
+    waypoints = { cellCenter(0, 6), cellCenter(9, 6), cellCenter(9, 1),
+                  cellCenter(3, 1), cellCenter(3, 4), cellCenter(11, 4) };
+
+    float lastTime = (float)glfwGetTime();
+
     while (!glfwWindowShouldClose(window))
     {
+        // --- deltaTime: secondi dall'ultimo frame (limitato per evitare salti enormi) ---
+        float now = (float)glfwGetTime();
+        float dt = std::min(now - lastTime, 0.25f);
+        lastTime = now;
+        updateSpawner(dt);
+        updateEnemies(dt);
+
         // --- Dimensione reale in pixel (su Retina è il doppio della finestra) ---
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
@@ -112,12 +230,20 @@ int main()
 
         glBindVertexArray(VAO);
         glDrawArrays(GL_LINES, 0, vertexCount);
+
+        for (const Enemy& e : enemies)
+        {
+            if (!e.alive) continue;
+            drawQuad(shader, quadVAO, model, e.position, ENEMY_SIZE, glm::vec3(1.0f, 0.3f, 0.3f));
+        }
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(1, &VBO);
+    glDeleteVertexArrays(1, &quadVAO);
+    glDeleteBuffers(1, &quadVBO);
     glfwTerminate();
     return 0;
 }
