@@ -16,27 +16,27 @@ void updateSpawner(float dt);
 void updateEnemies(float dt);
 
 // settings
-// Dimensioni della griglia: fissate a tempo di compilazione, non cambiano a runtime
+// Dimensioni della griglia variabili 
 const int   GRID_ROWS = 8;
 const int   GRID_COLS = 12;
-const float MARGIN = 40.0f;     // spazio libero attorno alla griglia (pixel del framebuffer)
+const float MARGIN = 40.0f;     // spazio libero attorno alla griglia 
 
 // timing
 float deltaTime = 0.0f;  // tempo tra il frame corrente e il precedente (secondi)
 float lastFrame = 0.0f;
 
 // ---------------------------------------------------------------
-// NEMICI. Tutto in "spazio griglia": 1 unità = 1 cella, origine in basso a sinistra.
+// NEMICI 1 unità = 1 cella
 // ---------------------------------------------------------------
 struct Enemy {
     glm::vec2 position;   // posizione attuale (spazio griglia)
     int   waypointIndex;  // indice del prossimo waypoint da raggiungere
     float speed;          // celle al secondo
-    bool  alive;          // false = arrivato alla fine (o morto): va ignorato
+    bool  alive;          // false = arrivato alla fine o sconfitto
 };
 
-const int   TOTAL_ENEMIES  = 10;
-const float SPAWN_INTERVAL = 1.5f;   // secondi tra due nemici
+const int   TOTAL_ENEMIES  = 10;     //Numero di nemici da spawnare nel round
+const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
 const float ENEMY_SIZE     = 0.5f;   // lato del quadratino, in celle
 
@@ -53,8 +53,9 @@ float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasc
 
 int main()
 {
-    // glfw: inizializzazione e configurazione
-    // ---------------------------------------
+
+// glfw: inizializzazione e configurazione
+// ---------------------------------------
     glfwInit();
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
@@ -64,8 +65,8 @@ int main()
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
 
-    // glfw: creazione finestra
-    // ------------------------
+// glfw + glad 
+// ------------------------
     GLFWwindow* window = glfwCreateWindow(960, 640, "Tower Defense", NULL, NULL);
     if (window == NULL)
     {
@@ -75,21 +76,16 @@ int main()
     }
     glfwMakeContextCurrent(window);
 
-    // glad: carica tutti i puntatori alle funzioni OpenGL
-    // ---------------------------------------------------
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
         std::cout << "Failed to initialize GLAD" << std::endl;
         return -1;
     }
 
-    // compila e linka lo shader program
-    // ---------------------------------
-    // SHADER_DIR è definito in CMakeLists.txt (percorso assoluto): funziona da qualunque cartella
+// SHADER_DIR PERCORSO SHADER
     Shader ourShader(SHADER_DIR "td.vs", SHADER_DIR "td.fs");
 
-    // griglia: vertici, VAO/VBO
-    // -------------------------
+// griglia -> vertici, VAO/VBO
     std::vector<float> lines = makeGrid(GRID_ROWS, GRID_COLS);
     GLsizei gridVertexCount = (GLsizei)(lines.size() / 2);
 
@@ -120,8 +116,8 @@ int main()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
-    // render loop
-    // -----------
+// render loop
+// -----------
     while (!glfwWindowShouldClose(window))
     {
         // logica per frame: tempo
@@ -185,27 +181,18 @@ int main()
             ourShader.setMat4("model", model);
             glDrawArrays(GL_TRIANGLES, 0, 6);
         }
-
-        // glfw: scambia i buffer e gestisce gli eventi (tasti, mouse, ...)
-        // -----------------------------------------------------------------
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
-
-    // dealloca le risorse quando non servono più
-    // ------------------------------------------
     glDeleteVertexArrays(1, &gridVAO);
     glDeleteBuffers(1, &gridVBO);
     glDeleteVertexArrays(1, &quadVAO);
     glDeleteBuffers(1, &quadVBO);
-
-    // glfw: termina, liberando tutte le risorse GLFW
-    // ----------------------------------------------
     glfwTerminate();
     return 0;
 }
 
-// processInput: chiede a GLFW se i tasti sono premuti in questo frame e reagisce
+// PER TASTI
 // -------------------------------------------------------------------------------
 void processInput(GLFWwindow* window)
 {
@@ -213,9 +200,8 @@ void processInput(GLFWwindow* window)
         glfwSetWindowShouldClose(window, true);
 }
 
-// ---------------------------------------------------------------
 // makeGrid: crea i vertici della griglia in "spazio griglia" (1 unità = 1 cella,
-// origine in basso a sinistra). Ogni linea è una coppia di vertici (x, y),
+// origine in basso a sinistra). Ogni linea e colonna è una coppia di vertici (x, y),
 // da disegnare con GL_LINES.
 // ---------------------------------------------------------------
 std::vector<float> makeGrid(int rows, int cols)
@@ -228,7 +214,7 @@ std::vector<float> makeGrid(int rows, int cols)
     return v;
 }
 
-// updateSpawner: cronometro basato su dt (secondi reali), non sui frame.
+// updateSpawner: cronometro basato su dt 
 // Ogni SPAWN_INTERVAL crea un nemico sul primo waypoint, diretto al secondo.
 // ---------------------------------------------------------------------------
 void updateSpawner(float dt)
@@ -247,7 +233,7 @@ void updateSpawner(float dt)
     }
 }
 
-// updateEnemies: sposta ogni nemico vivo verso il suo waypoint, senza superarlo.
+// updateEnemies: sposta ogni nemico vivo verso il suo waypoint
 // ------------------------------------------------------------------------------
 void updateEnemies(float dt)
 {
