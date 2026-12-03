@@ -313,13 +313,10 @@ void updateEnemies(float dt)
 {
     for (Enemy& e : enemies) {
         if (!e.alive) continue;
-<<<<<<< HEAD
+       
         glm::vec2 dir = waypoints[e.waypointIndex] - e.position; //calcola quanto manca ad goni nemico e ne aggiorna la posizione
         float dist = glm::length(dir);
-=======
-        glm::vec2 dir = waypoints[e.waypointIndex] - e.position; //cosi trovo la direzione
-        float dist = glm::length(dir); 
->>>>>>> 1afed471c20a133bef5dc61a432622888858084c
+
         float step = e.speed * dt;
         if (dist <= step) {
             e.position = waypoints[e.waypointIndex];   // se è vicino al waypoint lo metto direttamenrte li 
