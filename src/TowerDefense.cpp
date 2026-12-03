@@ -57,10 +57,10 @@ const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
 // così i nemici restano allineati alla griglia qualunque sia la sua dimensione sullo schermo.
 // Il primo punto è lo spawn, l'ultimo la fine del percorso (almeno 2 punti).
 // Ora: linea retta orizzontale sulla riga centrale, dalla prima all'ultima colonna.
-const int PATH_ROW = GRID_ROWS / 2;   // riga del percorso (divisione intera: indice di riga)
+const int PATH_ROW = GRID_ROWS / 2;   // riga del percorso -> abbiamo deciso noi che è quella centrale
 std::vector<glm::vec2> waypoints = {
-    glm::vec2(0.5f,             PATH_ROW + 0.5f),
-    glm::vec2(GRID_COLS - 0.5f, PATH_ROW + 0.5f)
+    glm::vec2(0.5f,             PATH_ROW + 0.5f), //setto l'inizio del percorso  
+    glm::vec2(GRID_COLS - 0.5f, PATH_ROW + 0.5f) //setto la fine del percorso 
 };
 std::vector<glm::vec2> pathCells;    // centri delle celle del percorso (riempito da makePath)
 std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non più vivi)
@@ -319,12 +319,12 @@ void updateEnemies(float dt)
 {
     for (Enemy& e : enemies) {
         if (!e.alive) continue;
-        glm::vec2 dir = waypoints[e.waypointIndex] - e.position;
-        float dist = glm::length(dir);
+        glm::vec2 dir = waypoints[e.waypointIndex] - e.position; //cosi trovo la direzione
+        float dist = glm::length(dir); 
         float step = e.speed * dt;
         if (dist <= step) {
-            e.position = waypoints[e.waypointIndex];   // arrivo esatto
-            e.waypointIndex++;
+            e.position = waypoints[e.waypointIndex];   // se è vicino al waypoint lo metto direttamenrte li 
+            e.waypointIndex++; //vado avnati al waypoint successivo 
             if (e.waypointIndex >= (int)waypoints.size())
                 e.alive = false;                       // fine del percorso (qui: danno alla base)
         } else {
