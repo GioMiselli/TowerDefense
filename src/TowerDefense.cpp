@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "shader_s.h"
+#include "stb_image.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -11,6 +12,11 @@
 void processInput(GLFWwindow* window);
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
 std::vector<float> makeGrid(int rows, int cols);
+unsigned int loadTexture(const char* path);
+void makePath();
+bool screenToCell(GLFWwindow* window, int& col, int& row);
+void setStyle(Shader& shader, glm::vec3 color, unsigned int texture);
+void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float size);
 void updateSpawner(float dt);
 void updateEnemies(float dt);
 void updateTowers(float dt);
@@ -50,10 +56,13 @@ const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
 // Percorso fisso, scritto come centri delle caselle (col + 0.5, riga + 0.5):
 // così i nemici restano allineati alla griglia qualunque sia la sua dimensione sullo schermo.
 // Il primo punto è lo spawn, l'ultimo la fine del percorso (almeno 2 punti).
+// Ora: linea retta orizzontale sulla riga centrale, dalla prima all'ultima colonna.
+const int PATH_ROW = GRID_ROWS / 2;   // riga del percorso (divisione intera: indice di riga)
 std::vector<glm::vec2> waypoints = {
-    glm::vec2(0.5f, 6.5f), glm::vec2(9.5f, 6.5f), glm::vec2(9.5f, 1.5f),
-    glm::vec2(3.5f, 1.5f), glm::vec2(3.5f, 4.5f), glm::vec2(11.5f, 4.5f)
+    glm::vec2(0.5f,             PATH_ROW + 0.5f),
+    glm::vec2(GRID_COLS - 0.5f, PATH_ROW + 0.5f)
 };
+std::vector<glm::vec2> pathCells;    // centri delle celle del percorso (riempito da makePath)
 std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non più vivi)
 int   enemiesSpawned = 0;
 float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasce subito
@@ -127,8 +136,13 @@ int main()
     // cambiando solo la model matrix e il colore.
     // ---------------------------------------------------------------------------
     float quadVertices[] = {
-        -0.5f, -0.5f,   0.5f, -0.5f,   0.5f, 0.5f,
-        -0.5f, -0.5f,   0.5f,  0.5f,  -0.5f, 0.5f
+        // posizione      // coordinate texture
+        -0.5f, -0.5f,     0.0f, 0.0f,
+         0.5f, -0.5f,     1.0f, 0.0f,
+         0.5f,  0.5f,     1.0f, 1.0f,
+        -0.5f, -0.5f,     0.0f, 0.0f,
+         0.5f,  0.5f,     1.0f, 1.0f,
+        -0.5f,  0.5f,     0.0f, 1.0f
     };
     unsigned int quadVBO, quadVAO;
     glGenVertexArrays(1, &quadVAO);
@@ -136,8 +150,23 @@ int main()
     glBindVertexArray(quadVAO);
     glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
     glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
+    // posizione: location 0, 2 float; stride 4 float
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
+    // coordinate texture: location 1, 2 float, dopo i 2 della posizione
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    // texture di torri e nemici (0 = immagine mancante -> quadratino colorato)
+    // ---------------------------------------------------------------------------
+    unsigned int towerTexture = loadTexture(ASSETS_DIR "torre.png");
+    unsigned int enemyTexture = loadTexture(ASSETS_DIR "nemico.png");
+    ourShader.use();
+    ourShader.setInt("texture1", 0);   // il sampler legge dalla texture unit 0
+    glActiveTexture(GL_TEXTURE0);
+
+// percorso -> celle colorate
+    makePath();
 
 // render loop
 // -----------
@@ -186,36 +215,28 @@ int main()
         gridModel = glm::translate(gridModel, glm::vec3(origin, 0.0f));
         gridModel = glm::scale(gridModel, glm::vec3(cell, cell, 1.0f));
 
-        // disegna la griglia
+        // percorso -> prima della griglia, così le linee restano sopra
+        glBindVertexArray(quadVAO);
+        setStyle(ourShader, glm::vec3(0.35f, 0.28f, 0.2f), 0);
+        for (const glm::vec2& c : pathCells)
+            drawQuad(ourShader, gridModel, c, 1.0f);
+
+        // griglia
+        setStyle(ourShader, glm::vec3(0.75f), 0);
         ourShader.setMat4("model", gridModel);
-        ourShader.setVec3("color", glm::vec3(0.75f));
         glBindVertexArray(gridVAO);
         glDrawArrays(GL_LINES, 0, gridVertexCount);
 
-        // disegna le torri: stesso quad, centrato nella cella (col + 0.5, riga + 0.5)
-        ourShader.setVec3("color", glm::vec3(0.2f, 0.4f, 1.0f));
+        // torri -> centro cella (col + 0.5, riga + 0.5)
         glBindVertexArray(quadVAO);
+        setStyle(ourShader, glm::vec3(0.2f, 0.4f, 1.0f), towerTexture);
         for (const Tower& t : towers)
-        {
-            glm::mat4 model = gridModel;
-            model = glm::translate(model, glm::vec3(t.col + 0.5f, t.row + 0.5f, 0.0f));
-            model = glm::scale(model, glm::vec3(TOWER_SIZE, TOWER_SIZE, 1.0f));
-            ourShader.setMat4("model", model);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-        }
+            drawQuad(ourShader, gridModel, glm::vec2(t.col + 0.5f, t.row + 0.5f), TOWER_SIZE);
 
-        // disegna i nemici (dopo le torri, così passano sopra): model diversa per ognuno
-        ourShader.setVec3("color", glm::vec3(1.0f, 0.3f, 0.3f));
+        // nemici -> dopo le torri, così passano sopra
+        setStyle(ourShader, glm::vec3(1.0f, 0.3f, 0.3f), enemyTexture);
         for (const Enemy& e : enemies)
-        {
-            if (!e.alive) continue;
-            // si parte dalla model della griglia, così posizione e lato sono in celle
-            glm::mat4 model = gridModel;
-            model = glm::translate(model, glm::vec3(e.position, 0.0f));
-            model = glm::scale(model, glm::vec3(ENEMY_SIZE, ENEMY_SIZE, 1.0f));
-            ourShader.setMat4("model", model);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-        }
+            if (e.alive) drawQuad(ourShader, gridModel, e.position, ENEMY_SIZE);
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
@@ -243,20 +264,8 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 {
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
 
-    // il cursore è in "punti" della finestra (origine in alto a sinistra);
-    // su Retina il framebuffer ha il doppio dei pixel, quindi si riscala
-    double xpos, ypos;
-    glfwGetCursorPos(window, &xpos, &ypos);
-    int winW, winH, fbW, fbH;
-    glfwGetWindowSize(window, &winW, &winH);
-    glfwGetFramebufferSize(window, &fbW, &fbH);
-    float px = (float)xpos * fbW / winW;
-    float py = fbH - (float)ypos * fbH / winH;   // y verso l'alto, come nella projection
-
-    // pixel -> spazio griglia: si toglie l'origine e si divide per il lato della cella
-    int col = (int)std::floor((px - origin.x) / cell);
-    int row = (int)std::floor((py - origin.y) / cell);
-    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return;
+    int col, row;
+    if (!screenToCell(window, col, row)) return;   // click fuori dalla griglia
 
     // una sola torre per cella
     for (const Tower& t : towers)
@@ -348,4 +357,88 @@ void updateTowers(float dt)
             }
         }
     }
+}
+
+// loadTexture: carica un'immagine (png/jpg) e la copia sulla GPU come texture.
+// Restituisce l'id della texture, oppure 0 se il file non c'è.
+// ------------------------------------------------------------------------------
+unsigned int loadTexture(const char* path)
+{
+    int width, height, nrChannels;
+    stbi_set_flip_vertically_on_load(true);   // le immagini hanno la y verso il basso, OpenGL verso l'alto
+    unsigned char* data = stbi_load(path, &width, &height, &nrChannels, 0);
+    if (!data)
+    {
+        std::cout << "Immagine non trovata: " << path << " (uso il colore)" << std::endl;
+        return 0;
+    }
+
+    unsigned int texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    // GL_NEAREST: pixel netti (adatto a immagini piccole / pixel art); GL_LINEAR le sfumerebbe
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;   // png con trasparenza = 4 canali
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);                  // righe di qualsiasi larghezza (es. RGB dispari)
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+    stbi_image_free(data);
+    return texture;
+}
+
+// PERCORSO -> CELLE
+// da un waypoint al successivo, una cella alla volta (tratti orizzontali o verticali)
+// ------------------------------------------------------------------------------
+void makePath()
+{
+    for (int i = 0; i + 1 < (int)waypoints.size(); i++)
+    {
+        glm::vec2 c = waypoints[i];
+        glm::vec2 step = glm::sign(waypoints[i + 1] - c);   // -1, 0 o +1 per asse
+        while (c != waypoints[i + 1]) { pathCells.push_back(c); c += step; }
+    }
+    pathCells.push_back(waypoints.back());
+}
+
+// MOUSE -> CELLA
+// punti finestra -> pixel framebuffer (Retina x2) -> cella. false = fuori griglia
+// ------------------------------------------------------------------------------
+bool screenToCell(GLFWwindow* window, int& col, int& row)
+{
+    double xpos, ypos;
+    glfwGetCursorPos(window, &xpos, &ypos);
+    int winW, winH, fbW, fbH;
+    glfwGetWindowSize(window, &winW, &winH);
+    glfwGetFramebufferSize(window, &fbW, &fbH);
+    float px = (float)xpos * fbW / winW;
+    float py = fbH - (float)ypos * fbH / winH;   // y del mouse va verso il basso -> si inverte
+
+    // pixel -> cella: tolgo l'origine e divido per il lato
+    col = (int)std::floor((px - origin.x) / cell);
+    row = (int)std::floor((py - origin.y) / cell);
+    return col >= 0 && col < GRID_COLS && row >= 0 && row < GRID_ROWS;
+}
+
+// STILE: colore + texture (texture 0 -> solo colore)
+// ------------------------------------------------------------------------------
+void setStyle(Shader& shader, glm::vec3 color, unsigned int texture)
+{
+    shader.setVec3("color", color);
+    shader.setBool("useTexture", texture != 0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+}
+
+// DISEGNO QUAD: pos e size in celle (il quadVAO deve essere già bindato)
+// model = gridModel * translate * scale
+// ------------------------------------------------------------------------------
+void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float size)
+{
+    glm::mat4 model = gridModel;
+    model = glm::translate(model, glm::vec3(pos, 0.0f));
+    model = glm::scale(model, glm::vec3(size, size, 1.0f));
+    shader.setMat4("model", model);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
 }
