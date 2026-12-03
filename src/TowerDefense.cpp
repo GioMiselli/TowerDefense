@@ -1,25 +1,30 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-
 #include "shader_s.h"
-
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
 void processInput(GLFWwindow* window);
+void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
 std::vector<float> makeGrid(int rows, int cols);
 void updateSpawner(float dt);
 void updateEnemies(float dt);
+void updateTowers(float dt);
 
 // settings
 // Dimensioni della griglia variabili 
 const int   GRID_ROWS = 8;
 const int   GRID_COLS = 12;
 const float MARGIN = 40.0f;     // spazio libero attorno alla griglia 
+
+// layout della griglia sullo schermo: calcolati a ogni frame nel render loop,
+// globali perché servono anche alla mouse_button_callback per capire la cella cliccata
+float cell = 1.0f;               // lato di una cella (pixel del framebuffer)
+glm::vec2 origin(0.0f);          // angolo in basso a sinistra della griglia (pixel del framebuffer)
 
 // timing
 float deltaTime = 0.0f;  // tempo tra il frame corrente e il precedente (secondi)
@@ -32,6 +37,7 @@ struct Enemy {
     glm::vec2 position;   // posizione attuale (spazio griglia)
     int   waypointIndex;  // indice del prossimo waypoint da raggiungere
     float speed;          // celle al secondo
+    int   hp;             // punti vita: a 0 il nemico è sconfitto
     bool  alive;          // false = arrivato alla fine o sconfitto
 };
 
@@ -39,6 +45,7 @@ const int   TOTAL_ENEMIES  = 10;     //Numero di nemici da spawnare nel round
 const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
 const float ENEMY_SIZE     = 0.5f;   // lato del quadratino, in celle
+const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
 
 // Percorso fisso, scritto come centri delle caselle (col + 0.5, riga + 0.5):
 // così i nemici restano allineati alla griglia qualunque sia la sua dimensione sullo schermo.
@@ -50,6 +57,21 @@ std::vector<glm::vec2> waypoints = {
 std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non più vivi)
 int   enemiesSpawned = 0;
 float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasce subito
+
+// ---------------------------------------------------------------
+// TORRI: una per cella, si piazzano con click sinistro
+// ---------------------------------------------------------------
+struct Tower {
+    int   col, row;       // cella occupata
+    float cooldown;       // secondi che mancano al prossimo colpo (<= 0: pronta a colpire)
+};
+
+const int   TOWER_RANGE         = 1;     // raggio in celle: colpisce le celle intorno (area 3x3)
+const int   TOWER_DAMAGE        = 1;     // vita tolta a ogni colpo
+const float TOWER_FIRE_INTERVAL = 0.8f;  // secondi tra due colpi della stessa torre
+const float TOWER_SIZE          = 0.6f;  // lato del quadratino, in celle
+
+std::vector<Tower> towers;
 
 int main()
 {
@@ -75,6 +97,7 @@ int main()
         return -1;
     }
     glfwMakeContextCurrent(window);
+    glfwSetMouseButtonCallback(window, mouse_button_callback);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
@@ -131,6 +154,7 @@ int main()
         processInput(window);
         updateSpawner(deltaTime);
         updateEnemies(deltaTime);
+        updateTowers(deltaTime);
 
         // --- Dimensione reale in pixel (su Retina è il doppio della finestra) ---
         int fbW, fbH;
@@ -138,12 +162,12 @@ int main()
         glViewport(0, 0, fbW, fbH);  // NDC -> pixel: ultimo passo della trasformazione
 
         // --- Lato della cella: la griglia deve stare tutta nello spazio disponibile ---
-        float cell = std::min((fbW - 2.0f * MARGIN) / GRID_COLS,
+        cell = std::min((fbW - 2.0f * MARGIN) / GRID_COLS,
                               (fbH - 2.0f * MARGIN) / GRID_ROWS);
         cell = std::max(cell, 1.0f);
         float gridW = cell * GRID_COLS;
         float gridH = cell * GRID_ROWS;
-        glm::vec2 origin((fbW - gridW) * 0.5f, (fbH - gridH) * 0.5f);  // angolo in basso a sinistra
+        origin = glm::vec2((fbW - gridW) * 0.5f, (fbH - gridH) * 0.5f);  // angolo in basso a sinistra
 
         // render
         // ------
@@ -168,9 +192,20 @@ int main()
         glBindVertexArray(gridVAO);
         glDrawArrays(GL_LINES, 0, gridVertexCount);
 
-        // disegna i nemici: stesso quad, model diversa per ognuno
-        ourShader.setVec3("color", glm::vec3(1.0f, 0.3f, 0.3f));
+        // disegna le torri: stesso quad, centrato nella cella (col + 0.5, riga + 0.5)
+        ourShader.setVec3("color", glm::vec3(0.2f, 0.4f, 1.0f));
         glBindVertexArray(quadVAO);
+        for (const Tower& t : towers)
+        {
+            glm::mat4 model = gridModel;
+            model = glm::translate(model, glm::vec3(t.col + 0.5f, t.row + 0.5f, 0.0f));
+            model = glm::scale(model, glm::vec3(TOWER_SIZE, TOWER_SIZE, 1.0f));
+            ourShader.setMat4("model", model);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+
+        // disegna i nemici (dopo le torri, così passano sopra): model diversa per ognuno
+        ourShader.setVec3("color", glm::vec3(1.0f, 0.3f, 0.3f));
         for (const Enemy& e : enemies)
         {
             if (!e.alive) continue;
@@ -200,6 +235,41 @@ void processInput(GLFWwindow* window)
         glfwSetWindowShouldClose(window, true);
 }
 
+// mouse_button_callback: GLFW la chiama a ogni click.
+// Click sinistro -> cella sotto il mouse -> piazza una torre se la cella è dentro la griglia e libera.
+// È il percorso inverso del rendering: pixel -> spazio griglia (si annullano traslazione e scala della gridModel).
+// -------------------------------------------------------------------------------
+void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
+{
+    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
+
+    // il cursore è in "punti" della finestra (origine in alto a sinistra);
+    // su Retina il framebuffer ha il doppio dei pixel, quindi si riscala
+    double xpos, ypos;
+    glfwGetCursorPos(window, &xpos, &ypos);
+    int winW, winH, fbW, fbH;
+    glfwGetWindowSize(window, &winW, &winH);
+    glfwGetFramebufferSize(window, &fbW, &fbH);
+    float px = (float)xpos * fbW / winW;
+    float py = fbH - (float)ypos * fbH / winH;   // y verso l'alto, come nella projection
+
+    // pixel -> spazio griglia: si toglie l'origine e si divide per il lato della cella
+    int col = (int)std::floor((px - origin.x) / cell);
+    int row = (int)std::floor((py - origin.y) / cell);
+    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return;
+
+    // una sola torre per cella
+    for (const Tower& t : towers)
+        if (t.col == col && t.row == row) return;
+
+    Tower t;
+    t.col = col;
+    t.row = row;
+    t.cooldown = 0.0f;   // pronta a colpire subito
+    towers.push_back(t);
+    std::cout << "Torre piazzata in (" << col << ", " << row << ")" << std::endl;
+}
+
 // makeGrid: crea i vertici della griglia in "spazio griglia" (1 unità = 1 cella,
 // origine in basso a sinistra). Ogni linea e colonna è una coppia di vertici (x, y),
 // da disegnare con GL_LINES.
@@ -227,6 +297,7 @@ void updateSpawner(float dt)
         e.position = waypoints[0];
         e.waypointIndex = 1;
         e.speed = ENEMY_SPEED;
+        e.hp = ENEMY_HP;
         e.alive = true;
         enemies.push_back(e);
         enemiesSpawned++;
@@ -249,6 +320,32 @@ void updateEnemies(float dt)
                 e.alive = false;                       // fine del percorso (qui: danno alla base)
         } else {
             e.position += (dir / dist) * step;
+        }
+    }
+}
+
+// updateTowers: ogni torre, quando il cooldown è scaduto, colpisce il primo nemico
+// vivo che si trova nella sua area (TOWER_RANGE celle intorno), poi riparte il cooldown.
+// L'area è un quadrato di caselle: il nemico è a tiro se la sua cella dista al massimo
+// TOWER_RANGE sia in colonna sia in riga (distanza di Chebyshev), non un cerchio.
+// Se nessun nemico è a tiro il cooldown resta scaduto: la torre colpisce appena qualcuno entra.
+// ------------------------------------------------------------------------------
+void updateTowers(float dt)
+{
+    for (Tower& t : towers) {
+        t.cooldown -= dt;
+        if (t.cooldown > 0.0f) continue;
+        for (Enemy& e : enemies) {
+            if (!e.alive) continue;
+            int col = (int)std::floor(e.position.x);   // cella in cui si trova il nemico
+            int row = (int)std::floor(e.position.y);
+            if (std::abs(col - t.col) <= TOWER_RANGE && std::abs(row - t.row) <= TOWER_RANGE) {
+                e.hp -= TOWER_DAMAGE;
+                if (e.hp <= 0)
+                    e.alive = false;                    // sconfitto
+                t.cooldown = TOWER_FIRE_INTERVAL;
+                break;                                  // un colpo alla volta
+            }
         }
     }
 }
