@@ -9,6 +9,7 @@
 #include <iostream>
 #include <vector>
 
+//Definizione funzioni
 void processInput(GLFWwindow* window);
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
 std::vector<float> makeGrid(int rows, int cols);
@@ -36,19 +37,18 @@ glm::vec2 origin(0.0f);          // angolo in basso a sinistra della griglia (pi
 float deltaTime = 0.0f;  // tempo tra il frame corrente e il precedente (secondi)
 float lastFrame = 0.0f;
 
-// ---------------------------------------------------------------
-// NEMICI 1 unità = 1 cella
+// DEFINIZIONE NEMICI 
 // ---------------------------------------------------------------
 struct Enemy {
     glm::vec2 position;   // posizione attuale (spazio griglia)
-    int   waypointIndex;  // indice del prossimo waypoint da raggiungere
-    float speed;          // celle al secondo
-    int   hp;             // punti vita: a 0 il nemico è sconfitto
+    int   waypointIndex;  // indice del waypoint da raggiungere
+    float speed;          // celle attraversate al secondo
+    int   hp;             // HP
     bool  alive;          // false = arrivato alla fine o sconfitto
 };
 
 const int   TOTAL_ENEMIES  = 10;     //Numero di nemici da spawnare nel round
-const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici
+const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici 
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
 const float ENEMY_SIZE     = 1.0f;   // lato del quadratino, in celle
 const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
@@ -67,8 +67,7 @@ std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non 
 int   enemiesSpawned = 0;
 float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasce subito
 
-// ---------------------------------------------------------------
-// TORRI: una per cella, si piazzano con click sinistro
+// TORRI: una per cella si piazzano con click 
 // ---------------------------------------------------------------
 struct Tower {
     int   col, row;       // cella occupata
@@ -258,25 +257,21 @@ void processInput(GLFWwindow* window)
 
 // mouse_button_callback: GLFW la chiama a ogni click.
 // Click sinistro -> cella sotto il mouse -> piazza una torre se la cella è dentro la griglia e libera.
-// È il percorso inverso del rendering: pixel -> spazio griglia (si annullano traslazione e scala della gridModel).
 // -------------------------------------------------------------------------------
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 {
-    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
+    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return; //Quando si clicca
 
     int col, row;
     if (!screenToCell(window, col, row)) return;   // click fuori dalla griglia
 
-    // una sola torre per cella
-    for (const Tower& t : towers)
-        if (t.col == col && t.row == row) return;
-
-    Tower t;
+    for (const Tower& t : towers) //controlla se la cella è già occupata(max 1 torre per cella)
+        if (t.col == col && t.row == row) return; 
+    Tower t;            //Definizione nuova torre
     t.col = col;
     t.row = row;
-    t.cooldown = 0.0f;   // pronta a colpire subito
-    towers.push_back(t);
-    std::cout << "Torre piazzata in (" << col << ", " << row << ")" << std::endl;
+    t.cooldown = 0.0f;   
+    towers.push_back(t); //Lista di tutte le torri
 }
 
 // makeGrid: crea i vertici della griglia in "spazio griglia" (1 unità = 1 cella,
@@ -293,8 +288,7 @@ std::vector<float> makeGrid(int rows, int cols)
     return v;
 }
 
-// updateSpawner: cronometro basato su dt 
-// Ogni SPAWN_INTERVAL crea un nemico sul primo waypoint, diretto al secondo.
+// Ogni SPAWN_INTERVAL crea un nemico sul primo waypoint che punta verso il secondo punto
 // ---------------------------------------------------------------------------
 void updateSpawner(float dt)
 {
@@ -302,31 +296,31 @@ void updateSpawner(float dt)
     spawnTimer += dt;
     if (spawnTimer >= SPAWN_INTERVAL) {
         spawnTimer -= SPAWN_INTERVAL;
-        Enemy e;
+        Enemy e;                        //Definizione nuovo nemico
         e.position = waypoints[0];
         e.waypointIndex = 1;
         e.speed = ENEMY_SPEED;
         e.hp = ENEMY_HP;
         e.alive = true;
-        enemies.push_back(e);
+        enemies.push_back(e); //Aggiungi alla lista dei nemici
         enemiesSpawned++;
     }
 }
 
-// updateEnemies: sposta ogni nemico vivo verso il suo waypoint
+// Metodo che sposta ogni nemico verso il suo waypoint
 // ------------------------------------------------------------------------------
 void updateEnemies(float dt)
 {
     for (Enemy& e : enemies) {
         if (!e.alive) continue;
-        glm::vec2 dir = waypoints[e.waypointIndex] - e.position;
+        glm::vec2 dir = waypoints[e.waypointIndex] - e.position; //calcola quanto manca ad goni nemico e ne aggiorna la posizione
         float dist = glm::length(dir);
         float step = e.speed * dt;
         if (dist <= step) {
             e.position = waypoints[e.waypointIndex];   // arrivo esatto
             e.waypointIndex++;
             if (e.waypointIndex >= (int)waypoints.size())
-                e.alive = false;                       // fine del percorso (qui: danno alla base)
+                e.alive = false;                       // fine del percorso (da aggiungere eventuale danno)
         } else {
             e.position += (dir / dist) * step;
         }
@@ -359,17 +353,15 @@ void updateTowers(float dt)
     }
 }
 
-// loadTexture: carica un'immagine (png/jpg) e la copia sulla GPU come texture.
-// Restituisce l'id della texture, oppure 0 se il file non c'è.
+// carica un'immagine (png/jpg) 
 // ------------------------------------------------------------------------------
 unsigned int loadTexture(const char* path)
 {
     int width, height, nrChannels;
-    stbi_set_flip_vertically_on_load(true);   // le immagini hanno la y verso il basso, OpenGL verso l'alto
+    stbi_set_flip_vertically_on_load(true);  
     unsigned char* data = stbi_load(path, &width, &height, &nrChannels, 0);
     if (!data)
     {
-        std::cout << "Immagine non trovata: " << path << " (uso il colore)" << std::endl;
         return 0;
     }
 
