@@ -214,11 +214,32 @@ int main()
         gridModel = glm::translate(gridModel, glm::vec3(origin, 0.0f));
         gridModel = glm::scale(gridModel, glm::vec3(cell, cell, 1.0f));
 
-        // percorso -> prima della griglia, così le linee restano sopra
-        glBindVertexArray(quadVAO);
-        setStyle(ourShader, glm::vec3(0.35f, 0.28f, 0.2f), 0);
+         // percorso -> prima della griglia, così le linee restano sopra
+         glBindVertexArray(quadVAO);
+         setStyle(ourShader, glm::vec3(0.8f, 0.7f, 0.55f), 0);   // marroncino chiaro
         for (const glm::vec2& c : pathCells)
-            drawQuad(ourShader, gridModel, c, 1.0f);
+             drawQuad(ourShader, gridModel, c, 1.0f);
+
+        // range delle torri -> caselle colorate TRASPARENTI
+        glBindVertexArray(quadVAO);
+        setStyle(ourShader, glm::vec3(1.0f, 0.4f, 0.7f), 0);   // rosa
+
+        glEnable(GL_BLEND);                                       //accendi  trasparenza
+        glBlendColor(0.0f, 0.0f, 0.0f, 0.35f);                       // 0.35 = quanto è "forte" il colore
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA); // mix colore e sfondo
+
+        for (const Tower& t : towers)
+            for (int dc = -TOWER_RANGE; dc <= TOWER_RANGE; dc++)
+                for (int dr = -TOWER_RANGE; dr <= TOWER_RANGE; dr++) {
+                    int c = t.col + dc;
+                    int r = t.row + dr;
+                    if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
+                    drawQuad(ourShader, gridModel, glm::vec2(c + 0.5f, r + 0.5f), 1.0f);
+                }
+
+        glDisable(GL_BLEND);                                         //spegni
+
+       
 
         // griglia
         setStyle(ourShader, glm::vec3(0.75f), 0);
@@ -265,8 +286,14 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     int col, row;
     if (!screenToCell(window, col, row)) return;   // click fuori dalla griglia
 
-    for (const Tower& t : towers) //controlla se la cella è già occupata(max 1 torre per cella)
+
+    //controllo di non aver messo una strega sopra al path
+    for (const glm::vec2& p : pathCells)
+        if ((int)std::floor(p.x) == col && (int)std::floor(p.y) == row) return;
+
+    for (const Tower& t : towers) //controlla se la cella è già occupata(max 1 torre)
         if (t.col == col && t.row == row) return; 
+
     Tower t;            //Definizione nuova torre
     t.col = col;
     t.row = row;
