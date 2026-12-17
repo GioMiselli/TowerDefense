@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <string>
 #include <vector>
 
 //Definizione funzioni
@@ -15,7 +16,7 @@ void processInput(GLFWwindow* window);
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods);
 bool canPlaceTower(int col, int row);
-glm::mat4 towerModelMatrix(int col, int row, int rotation);
+glm::mat4 towerModelMatrix(int col, int row, int rotation, float flipAngle);
 glm::ivec2 towerFront(int rotation);
 void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row, int rotation);
 std::vector<float> makeGrid(int rows, int cols);
@@ -27,12 +28,25 @@ void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float s
 void updateSpawner(float dt);
 void updateEnemies(float dt);
 void updateTowers(float dt);
+int  enemiesRemaining();
+void updateGameState();
+float textWidth(const std::string& text, float pixel);
+void drawText(Shader& shader, const std::string& text, glm::vec2 pos, float pixel, glm::vec3 color);
+void drawBanner(Shader& shader, const std::string& text, int fbW, int fbH, float pixel, glm::vec3 color);
 
 // settings
 // Dimensioni della griglia variabili 
 const int   GRID_ROWS = 8;
 const int   GRID_COLS = 12;
-const float MARGIN = 40.0f;     // spazio libero attorno alla griglia 
+const float MARGIN = 40.0f;     // spazio libero attorno alla griglia
+
+// HUD (scritte a schermo). Il testo è fatto di quadratini ("pixel" del font, vedi FONT più sotto).
+// La dimensione di un pixel del font dipende dall'altezza del framebuffer: così le scritte
+// scalano con la finestra e su Retina (framebuffer doppio) restano della stessa grandezza apparente.
+const float HUD_PIXEL_RATIO  = 1.0f / 180.0f;  // pixel del font = fbH / 180
+const float HUD_BAR_PIXELS   = 11.0f;          // fascia in alto riservata al contatore: 7 di lettera + 2 sopra + 2 sotto
+const float BANNER_SCALE     = 2.5f;           // le scritte al centro sono 2.5 volte più grandi del contatore
+const float WAVE_BANNER_TIME = 2.0f;           // secondi in cui resta "INIZIO ONDATA" (poi partono i nemici)
 
 // layout della griglia sullo schermo: calcolati a ogni frame nel render loop,
 // globali perché servono anche alla mouse_button_callback per capire la cella cliccata
@@ -53,7 +67,7 @@ struct Enemy {
     bool  alive;          // false = arrivato alla fine o sconfitto
 };
 
-const int   TOTAL_ENEMIES  = 10;     //Numero di nemici da spawnare nel round
+const int   TOTAL_ENEMIES  = 50;     //Numero di nemici da spawnare nel round
 const float SPAWN_INTERVAL = 1.5f;   // tempo spawn tra due nemici 
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
 const float ENEMY_SIZE     = 1.0f;   // lato del quadratino, in celle
@@ -73,6 +87,17 @@ std::vector<Enemy> enemies;          // tutti i nemici creati (anche quelli non 
 int   enemiesSpawned = 0;
 float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasce subito
 
+// STATO DELLA PARTITA
+// ---------------------------------------------------------------
+// La partita è in corso finché non si vince (tutti i nemici sconfitti) o si perde
+// (sono arrivati alla fine del percorso troppi nemici: la base finisce le vite).
+enum GameState { PLAYING, VICTORY, DEFEAT };
+GameState gameState = PLAYING;
+
+const int BASE_LIVES = 10;                    // nemici che possono arrivare in fondo prima della sconfitta
+int   lives = BASE_LIVES;
+float waveBannerTimer = WAVE_BANNER_TIME;     // > 0: si vede "INIZIO ONDATA" e lo spawner aspetta
+
 // TORRI: una per cella si piazzano con click 
 // ---------------------------------------------------------------
 struct Tower {
@@ -80,13 +105,15 @@ struct Tower {
     float cooldown;       // secondi che mancano al prossimo colpo (<= 0: pronta a colpire)
     int   rotation;       // orientamento del modello: 0..3 quarti di giro (0 = guarda avanti)
     float flashTimer;     // secondi per cui il range resta acceso dopo un attacco (<= 0: spento)
+    float flipTimer;      // secondi che mancano alla fine del backflip di attacco (<= 0: ferma)
 };
 
 const int   TOWER_RANGE         = 2;     // celle colpite DAVANTI alla rana, in fila nella direzione in cui guarda
 const int   TOWER_DAMAGE        = 1;     // vita tolta a ogni colpo
 const float TOWER_FIRE_INTERVAL = 1.5f;  // secondi tra due colpi della stessa torre
-const float TOWER_FLASH_TIME    = 0.15f; // secondi per cui il range lampeggia (e la rana rincula) quando attacca
-const float TOWER_RECOIL        = 0.15f; // di quanto la rana si sposta indietro quando attacca, in celle
+const float TOWER_FLASH_TIME    = 0.15f; // secondi per cui il range lampeggia quando la torre attacca
+const float TOWER_FLIP_TIME     = 0.5f;  // durata del backflip di attacco, in secondi
+const int   TOWER_FLIP_POSES    = 4;     // pose ruotate del backflip: 72°, 144°, 216°, 288° (poi torna a 0°)
 const float TOWER_SIZE          = 1.0f;  // lato del quadratino, in celle
 
 // Modello 3D della torre (rana + cappello, esportato da Blender).
@@ -95,6 +122,7 @@ const float TOWER_SIZE          = 1.0f;  // lato del quadratino, in celle
 // TOWER_SIZE / 3.3 così il lato più lungo riempie la cella, e la centriamo (centro in z = -0.635).
 const float TOWER_MODEL_SIZE     = 3.3f;    // lato più lungo dell'impronta vista dall'alto (unità del modello)
 const float TOWER_MODEL_CENTER_Z = -0.635f; // centro dell'impronta lungo z (unità del modello)
+const float TOWER_MODEL_CENTER_Y = 0.5f;    // mezza altezza della rana (y in [-0.16, 1.16]): perno del backflip
 
 std::vector<Tower> towers;
 
@@ -220,22 +248,37 @@ int main()
         // input e logica di gioco
         // -----------------------
         processInput(window);
-        updateSpawner(deltaTime);
-        updateEnemies(deltaTime);
-        updateTowers(deltaTime);
+        // la logica avanza solo a partita in corso: dopo vittoria/sconfitta la scena resta
+        // "congelata" (il rendering continua, così si vedono la scena e la scritta finale)
+        if (gameState == PLAYING)
+        {
+            // all'inizio c'è la scritta "INIZIO ONDATA": lo spawner aspetta che sparisca,
+            // così il giocatore ha qualche secondo per piazzare le prime torri
+            waveBannerTimer -= deltaTime;
+            if (waveBannerTimer <= 0.0f)
+                updateSpawner(deltaTime);
+            updateEnemies(deltaTime);
+            updateTowers(deltaTime);
+            updateGameState();   // controlla se la partita è vinta o persa
+        }
 
         // --- Dimensione reale in pixel (su Retina è il doppio della finestra) ---
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
         glViewport(0, 0, fbW, fbH);  // NDC -> pixel: ultimo passo della trasformazione
 
-        // --- Lato della cella: la griglia deve stare tutta nello spazio disponibile ---
+        // --- HUD: dimensione di un "pixel" del font e fascia in alto riservata al testo ---
+        float hudPixel = fbH * HUD_PIXEL_RATIO;
+        float hudBarH  = HUD_BAR_PIXELS * hudPixel;   // la griglia non entra in questa fascia
+
+        // --- Lato della cella: la griglia deve stare tutta nello spazio disponibile (sotto la fascia HUD) ---
         cell = std::min((fbW - 2.0f * MARGIN) / GRID_COLS,
-                              (fbH - 2.0f * MARGIN) / GRID_ROWS);
+                              (fbH - hudBarH - 2.0f * MARGIN) / GRID_ROWS);
         cell = std::max(cell, 1.0f);
         float gridW = cell * GRID_COLS;
         float gridH = cell * GRID_ROWS;
-        origin = glm::vec2((fbW - gridW) * 0.5f, (fbH - gridH) * 0.5f);  // angolo in basso a sinistra
+        // angolo in basso a sinistra: centrata in orizzontale, e in verticale nello spazio SOTTO la fascia HUD
+        origin = glm::vec2((fbW - gridW) * 0.5f, (fbH - hudBarH - gridH) * 0.5f);
 
         // render
         // ------
@@ -277,7 +320,8 @@ int main()
 
         // cella sotto il mouse: serve per l'anteprima (range qui, modello più sotto)
         int hoverCol, hoverRow;
-        bool showPreview = screenToCell(window, hoverCol, hoverRow) && canPlaceTower(hoverCol, hoverRow);
+        bool showPreview = gameState == PLAYING        // a partita finita non si piazza più nulla
+                           && screenToCell(window, hoverCol, hoverRow) && canPlaceTower(hoverCol, hoverRow);
         if (showPreview)   // range dell'anteprima: si vede dove colpirà prima di piazzarla
             drawTowerRange(ourShader, gridModel, hoverCol, hoverRow, previewRotation);
 
@@ -307,19 +351,18 @@ int main()
         modelShader.setFloat("alpha", 1.0f);   // torri piazzate: opache
         for (const Tower& t : towers)
         {
-            glm::mat4 model = towerModelMatrix(t.col, t.row, t.rotation);
-            // animazione di attacco (rinculo): mentre il range lampeggia la rana è spostata
-            // indietro, cioè nel verso opposto a dove guarda (-front), di TOWER_RECOIL celle.
-            // È UNA traslazione messa a SINISTRA della model matrix: agisce per ultima,
-            // quando la rana è già in pixel sulla sua cella. Finito il lampeggio non la si
-            // applica più e la rana torna da sola nella posizione di partenza, perché
-            // la model matrix viene ricostruita da zero a ogni frame.
-            if (t.flashTimer > 0.0f)
+            // animazione di attacco (backflip): il giro completo è diviso in TOWER_FLIP_POSES + 1 parti
+            // (360 / 5 = 72°). Durante il flip si mostra una posa alla volta, scelta in base a quanto
+            // tempo è passato: 72°, 144°, 216°, 288°. Finito il tempo l'angolo torna a 0 e la rana
+            // è di nuovo nella posizione di partenza (la model matrix si ricostruisce a ogni frame).
+            float flipAngle = 0.0f;
+            if (t.flipTimer > 0.0f)
             {
-                glm::vec2 back = -glm::vec2(towerFront(t.rotation)) * TOWER_RECOIL * cell;   // celle -> pixel
-                model = glm::translate(glm::mat4(1.0f), glm::vec3(back, 0.0f)) * model;
+                float progress = 1.0f - t.flipTimer / TOWER_FLIP_TIME;    // 0 = inizio, 1 = fine
+                int pose = (int)(progress * TOWER_FLIP_POSES) + 1;        // 1 .. TOWER_FLIP_POSES
+                flipAngle = pose * 360.0f / (TOWER_FLIP_POSES + 1);
             }
-            modelShader.setMat4("model", model);
+            modelShader.setMat4("model", towerModelMatrix(t.col, t.row, t.rotation, flipAngle));
             towerModel.Draw(modelShader);
         }
 
@@ -332,7 +375,7 @@ int main()
             // colore finale = alpha * frammento + (1 - alpha) * sfondo
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             modelShader.setFloat("alpha", PREVIEW_ALPHA);
-            modelShader.setMat4("model", towerModelMatrix(hoverCol, hoverRow, previewRotation));
+            modelShader.setMat4("model", towerModelMatrix(hoverCol, hoverRow, previewRotation, 0.0f));
             towerModel.Draw(modelShader);
             glDisable(GL_BLEND);
         }
@@ -344,6 +387,27 @@ int main()
         setStyle(ourShader, glm::vec3(1.0f, 0.3f, 0.3f), enemyTexture);
         for (const Enemy& e : enemies)
             if (e.alive) drawQuad(ourShader, gridModel, e.position, ENEMY_SIZE);
+
+        // HUD (testo) -> per ultimo, così sta sopra a tutto. Usa lo stesso shader 2D e lo stesso quadVAO:
+        // ogni lettera è una manciata di quadratini colorati (vedi drawText).
+        // ---------------------------------------------------------------
+        // contatore in alto a destra, allineato al margine destro: x = fbW - MARGIN - larghezza della scritta
+        std::string counter = "NEMICI: " + std::to_string(enemiesRemaining());
+        glm::vec2 counterPos(fbW - MARGIN - textWidth(counter, hudPixel), fbH - 9.0f * hudPixel);
+        drawText(ourShader, counter, counterPos, hudPixel, glm::vec3(1.0f));
+        // vite della base in alto a sinistra: senza, la sconfitta arriverebbe "a sorpresa"
+        std::string livesText = "VITE: " + std::to_string(lives);
+        drawText(ourShader, livesText, glm::vec2(MARGIN, fbH - 9.0f * hudPixel), hudPixel, glm::vec3(1.0f));
+
+        // scritte al centro dello schermo: al massimo una alla volta
+        float bannerPixel = hudPixel * BANNER_SCALE;
+        if (gameState == VICTORY)
+            drawBanner(ourShader, "VITTORIA", fbW, fbH, bannerPixel, glm::vec3(0.3f, 1.0f, 0.4f));    // verde
+        else if (gameState == DEFEAT)
+            drawBanner(ourShader, "SCONFITTA", fbW, fbH, bannerPixel, glm::vec3(1.0f, 0.3f, 0.3f));   // rosso
+        else if (waveBannerTimer > 0.0f)
+            drawBanner(ourShader, "INIZIO ONDATA", fbW, fbH, bannerPixel, glm::vec3(1.0f, 0.85f, 0.2f)); // giallo
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
@@ -369,6 +433,7 @@ void processInput(GLFWwindow* window)
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 {
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return; //Quando si clicca
+    if (gameState != PLAYING) return;              // partita finita: niente più torri
 
     int col, row;
     if (!screenToCell(window, col, row)) return;   // click fuori dalla griglia
@@ -380,6 +445,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     t.cooldown = 0.0f;
     t.rotation = previewRotation;   // piazzata girata come l'anteprima
     t.flashTimer = 0.0f;            // range spento finché non attacca
+    t.flipTimer = 0.0f;             // ferma finché non attacca
     towers.push_back(t); //Lista di tutte le torri
 }
 
@@ -439,16 +505,21 @@ void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row
 }
 
 // towerModelMatrix: model matrix del modello 3D della torre nella cella (col, row),
-// girato di rotation quarti di giro. Usa origin e cell (layout della griglia di questo frame).
+// girato di rotation quarti di giro e ribaltato all'indietro di flipAngle gradi (backflip, 0 = fermo).
+// Usa origin e cell (layout della griglia di questo frame).
 // -------------------------------------------------------------------------------
-glm::mat4 towerModelMatrix(int col, int row, int rotation)
+glm::mat4 towerModelMatrix(int col, int row, int rotation, float flipAngle)
 {
     float modelScale = cell * TOWER_SIZE / TOWER_MODEL_SIZE;   // unità del modello -> pixel
     // centro della cella in pixel: origine della griglia + (col + 0.5, riga + 0.5) celle
     glm::vec2 center = origin + glm::vec2(col + 0.5f, row + 0.5f) * cell;
 
-    // si scrive translate -> scale -> rotate -> rotate -> translate: sul vertice agisce prima l'ultima, cioè:
+    // le trasformazioni si scrivono dalla più esterna alla più interna: sul vertice agisce prima l'ultima, cioè:
     // 1) l'impronta del modello viene centrata nell'origine (spostamento lungo z);
+    // 1b) backflip: rotazione di flipAngle attorno all'asse X del modello (l'asse "fianco-fianco" della rana).
+    //    Per ruotare attorno al centro della rana e non ai suoi piedi si usa il perno:
+    //    translate(+centro) * rotate * translate(-centro): porta il centro nell'origine, ruota, lo riporta.
+    //    Angolo positivo attorno a +X: la testa (z negativa) sale e va verso la coda -> salto all'indietro;
     // 2) rotazione "orizzontale" di rotation * 90° attorno a Y, l'asse verticale del modello:
     //    la rana gira su se stessa restando appoggiata, come sul pavimento in Blender.
     //    Angolo NEGATIVO = senso orario visto dall'alto (regola della mano destra: con il pollice
@@ -462,6 +533,9 @@ glm::mat4 towerModelMatrix(int col, int row, int rotation)
     model = glm::scale(model, glm::vec3(modelScale));
     model = glm::rotate(model, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     model = glm::rotate(model, glm::radians(-90.0f * rotation), glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::translate(model, glm::vec3(0.0f, TOWER_MODEL_CENTER_Y, 0.0f));             // perno: riporta il centro
+    model = glm::rotate(model, glm::radians(flipAngle), glm::vec3(1.0f, 0.0f, 0.0f));       // backflip
+    model = glm::translate(model, glm::vec3(0.0f, -TOWER_MODEL_CENTER_Y, 0.0f));            // perno: centro nell'origine
     model = glm::translate(model, glm::vec3(0.0f, 0.0f, -TOWER_MODEL_CENTER_Z));
     return model;
 }
@@ -513,8 +587,10 @@ void updateEnemies(float dt)
         if (dist <= step) {
             e.position = waypoints[e.waypointIndex];   // se è vicino al waypoint lo metto direttamenrte li 
             e.waypointIndex++; //vado avnati al waypoint successivo 
-            if (e.waypointIndex >= (int)waypoints.size())
-                e.alive = false;                       // fine del percorso (da aggiungere eventuale danno)
+            if (e.waypointIndex >= (int)waypoints.size()) {
+                e.alive = false;                       // fine del percorso: il nemico sparisce...
+                lives--;                               // ...e la base perde una vita
+            }
         } else {
             e.position += (dir / dist) * step;
         }
@@ -532,6 +608,7 @@ void updateTowers(float dt)
 {
     for (Tower& t : towers) {
         t.flashTimer -= dt;
+        t.flipTimer -= dt;
         t.cooldown -= dt;
         if (t.cooldown > 0.0f) continue;
         glm::ivec2 front = towerFront(t.rotation);
@@ -549,6 +626,7 @@ void updateTowers(float dt)
                     e.alive = false;                    // sconfitto
                 t.cooldown = TOWER_FIRE_INTERVAL;
                 t.flashTimer = TOWER_FLASH_TIME;        // accende il lampeggio del range
+                t.flipTimer = TOWER_FLIP_TIME;          // fa partire il backflip
                 break;                                  // un colpo alla volta
             }
         }
@@ -635,4 +713,154 @@ void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float s
     model = glm::scale(model, glm::vec3(size, size, 1.0f));
     shader.setMat4("model", model);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+// ==============================================================================
+// STATO DELLA PARTITA
+// ==============================================================================
+
+// enemiesRemaining: nemici ancora da affrontare = quelli non ancora nati + quelli vivi sulla griglia.
+// È il numero mostrato dal contatore in alto a destra.
+// ------------------------------------------------------------------------------
+int enemiesRemaining()
+{
+    int remaining = TOTAL_ENEMIES - enemiesSpawned;   // non ancora usciti dallo spawn
+    for (const Enemy& e : enemies)
+        if (e.alive) remaining++;                     // già in campo
+    return remaining;
+}
+
+// updateGameState: decide se la partita è finita. Si chiama dopo gli update dei nemici e delle torri,
+// quando il frame ha già applicato danni e arrivi in fondo al percorso.
+// La sconfitta si controlla PRIMA: se l'ultimo nemico arriva in fondo e toglie l'ultima vita,
+// i nemici rimasti sono 0 ma la partita è persa, non vinta.
+// ------------------------------------------------------------------------------
+void updateGameState()
+{
+    if (lives <= 0)
+        gameState = DEFEAT;
+    else if (enemiesRemaining() == 0)
+        gameState = VICTORY;
+}
+
+// ==============================================================================
+// TESTO A SCHERMO (font bitmap 5x7)
+// ==============================================================================
+// Niente librerie di testo né texture: ogni carattere è una griglia di 5 colonne x 7 righe,
+// scritta qui sotto come 7 stringhe ('#' = pixel acceso, '.' = spento), dalla riga in ALTO.
+// Per disegnare un carattere si disegna un quadratino (il quadVAO di sempre) per ogni '#'.
+// Sono necessari pochi quad per lettera (circa 15): con poche scritte a schermo va benissimo.
+// Ci sono solo i caratteri che servono al gioco; un carattere mancante viene lasciato vuoto (come lo spazio).
+// ------------------------------------------------------------------------------
+const int GLYPH_W = 5;        // colonne di un carattere
+const int GLYPH_H = 7;        // righe di un carattere
+const int GLYPH_ADVANCE = 6;  // spostamento verso destra tra un carattere e il successivo: 5 + 1 di spazio
+
+struct Glyph {
+    char        c;
+    const char* rows[GLYPH_H];   // rows[0] = riga in alto
+};
+
+const Glyph FONT[] = {
+    { 'A', { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" } },
+    { 'C', { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." } },
+    { 'D', { "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####." } },
+    { 'E', { "#####", "#....", "#....", "####.", "#....", "#....", "#####" } },
+    { 'F', { "#####", "#....", "#....", "####.", "#....", "#....", "#...." } },
+    { 'I', { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." } },
+    { 'M', { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" } },
+    { 'N', { "#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#" } },
+    { 'O', { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+    { 'R', { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" } },
+    { 'S', { ".####", "#....", "#....", ".###.", "....#", "....#", "####." } },
+    { 'T', { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." } },
+    { 'V', { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." } },
+    { 'Z', { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" } },
+    { '0', { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." } },
+    { '1', { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." } },
+    { '2', { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" } },
+    { '3', { "#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###." } },
+    { '4', { "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#." } },
+    { '5', { "#####", "#....", "####.", "....#", "....#", "#...#", ".###." } },
+    { '6', { "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###." } },
+    { '7', { "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..." } },
+    { '8', { ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." } },
+    { '9', { ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.." } },
+    { ':', { ".....", "..#..", "..#..", ".....", "..#..", "..#..", "....." } },
+};
+const int FONT_SIZE = sizeof(FONT) / sizeof(FONT[0]);   // numero di caratteri nella tabella
+
+// textWidth: larghezza in pixel del framebuffer di una scritta disegnata con drawText.
+// Serve per allineare il testo a destra o centrarlo. L'ultimo carattere non ha lo spazio dopo, quindi -1.
+// ------------------------------------------------------------------------------
+float textWidth(const std::string& text, float pixel)
+{
+    if (text.empty()) return 0.0f;
+    return (text.size() * GLYPH_ADVANCE - 1) * pixel;
+}
+
+// drawText: disegna una scritta con il font qui sopra.
+// pos   = angolo in basso a sinistra della scritta, in pixel del framebuffer
+// pixel = lato di un "pixel" del font, in pixel del framebuffer (dimensione del testo)
+// Lo shader 2D deve essere attivo e il quadVAO bindato (come per i nemici).
+//
+// Trucco: costruiamo una model matrix "spazio testo" esattamente come gridModel per la griglia:
+// 1 unità = 1 pixel del font, origine nell'angolo in basso a sinistra della scritta.
+// Così ogni pixel acceso si disegna con drawQuad, passando il suo centro (colonna + 0.5, riga + 0.5).
+// ------------------------------------------------------------------------------
+void drawText(Shader& shader, const std::string& text, glm::vec2 pos, float pixel, glm::vec3 color)
+{
+    setStyle(shader, color, 0);   // colore pieno, nessuna texture
+
+    // translate poi scale: sul vertice agisce prima la scala (unità del font -> pixel), poi lo spostamento
+    glm::mat4 textModel = glm::mat4(1.0f);
+    textModel = glm::translate(textModel, glm::vec3(pos, 0.0f));
+    textModel = glm::scale(textModel, glm::vec3(pixel, pixel, 1.0f));
+
+    for (int i = 0; i < (int)text.size(); i++)
+    {
+        // cerca il carattere nella tabella (ricerca lineare: la tabella è piccolissima)
+        const Glyph* glyph = nullptr;
+        for (int g = 0; g < FONT_SIZE; g++)
+            if (FONT[g].c == text[i]) glyph = &FONT[g];
+        if (glyph == nullptr) continue;   // spazio o carattere non disegnabile: si lascia vuoto
+
+        float x0 = (float)(i * GLYPH_ADVANCE);   // colonna di partenza del carattere
+        for (int r = 0; r < GLYPH_H; r++)
+            for (int c = 0; c < GLYPH_W; c++)
+                if (glyph->rows[r][c] == '#')
+                {
+                    // rows[0] è la riga in ALTO, ma in spazio testo y cresce verso l'alto:
+                    // la riga r si trova all'altezza (GLYPH_H - 1 - r)
+                    float y = (float)(GLYPH_H - 1 - r);
+                    drawQuad(shader, textModel, glm::vec2(x0 + c + 0.5f, y + 0.5f), 1.0f);
+                }
+    }
+}
+
+// drawBanner: scritta grande al centro dello schermo ("INIZIO ONDATA", "VITTORIA", "SCONFITTA")
+// sopra una fascia scura semitrasparente, così si legge anche sopra griglia, rane e nemici.
+// ------------------------------------------------------------------------------
+void drawBanner(Shader& shader, const std::string& text, int fbW, int fbH, float pixel, glm::vec3 color)
+{
+    // fascia: tutta la larghezza dello schermo, alta quanto il testo + 2 pixel del font sopra e sotto.
+    // Il quad unitario è centrato nell'origine: translate al centro dello schermo, poi scale non uniforme.
+    float bandH = (GLYPH_H + 4) * pixel;
+    glm::mat4 band = glm::mat4(1.0f);
+    band = glm::translate(band, glm::vec3(fbW * 0.5f, fbH * 0.5f, 0.0f));
+    band = glm::scale(band, glm::vec3((float)fbW, bandH, 1.0f));
+
+    // stessa trasparenza a "colore costante" usata per il range delle torri
+    glEnable(GL_BLEND);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.6f);                         // 0.6 = quanto copre la fascia
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+    setStyle(shader, glm::vec3(0.0f), 0);                         // nero
+    shader.setMat4("model", band);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisable(GL_BLEND);
+
+    // testo centrato: angolo in basso a sinistra = centro dello schermo - metà larghezza / metà altezza
+    glm::vec2 pos(fbW * 0.5f - textWidth(text, pixel) * 0.5f,
+                  fbH * 0.5f - GLYPH_H * pixel * 0.5f);
+    drawText(shader, text, pos, pixel, color);
 }
