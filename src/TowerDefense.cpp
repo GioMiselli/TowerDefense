@@ -16,6 +16,8 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods);
 bool canPlaceTower(int col, int row);
 glm::mat4 towerModelMatrix(int col, int row, int rotation);
+glm::ivec2 towerFront(int rotation);
+void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row, int rotation);
 std::vector<float> makeGrid(int rows, int cols);
 unsigned int loadTexture(const char* path);
 void makePath();
@@ -77,11 +79,14 @@ struct Tower {
     int   col, row;       // cella occupata
     float cooldown;       // secondi che mancano al prossimo colpo (<= 0: pronta a colpire)
     int   rotation;       // orientamento del modello: 0..3 quarti di giro (0 = guarda avanti)
+    float flashTimer;     // secondi per cui il range resta acceso dopo un attacco (<= 0: spento)
 };
 
-const int   TOWER_RANGE         = 1;     // raggio in celle: colpisce le celle intorno (area 3x3)
+const int   TOWER_RANGE         = 2;     // celle colpite DAVANTI alla rana, in fila nella direzione in cui guarda
 const int   TOWER_DAMAGE        = 1;     // vita tolta a ogni colpo
-const float TOWER_FIRE_INTERVAL = 0.8f;  // secondi tra due colpi della stessa torre
+const float TOWER_FIRE_INTERVAL = 1.5f;  // secondi tra due colpi della stessa torre
+const float TOWER_FLASH_TIME    = 0.15f; // secondi per cui il range lampeggia (e la rana rincula) quando attacca
+const float TOWER_RECOIL        = 0.15f; // di quanto la rana si sposta indietro quando attacca, in celle
 const float TOWER_SIZE          = 1.0f;  // lato del quadratino, in celle
 
 // Modello 3D della torre (rana + cappello, esportato da Blender).
@@ -265,14 +270,16 @@ int main()
         glBlendColor(0.0f, 0.0f, 0.0f, 0.35f);                       // 0.35 = quanto è "forte" il colore
         glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA); // mix colore e sfondo
 
+        // torri piazzate: il range si vede solo per un attimo quando attaccano (lampeggio)
         for (const Tower& t : towers)
-            for (int dc = -TOWER_RANGE; dc <= TOWER_RANGE; dc++)
-                for (int dr = -TOWER_RANGE; dr <= TOWER_RANGE; dr++) {
-                    int c = t.col + dc;
-                    int r = t.row + dr;
-                    if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
-                    drawQuad(ourShader, gridModel, glm::vec2(c + 0.5f, r + 0.5f), 1.0f);
-                }
+            if (t.flashTimer > 0.0f)
+                drawTowerRange(ourShader, gridModel, t.col, t.row, t.rotation);
+
+        // cella sotto il mouse: serve per l'anteprima (range qui, modello più sotto)
+        int hoverCol, hoverRow;
+        bool showPreview = screenToCell(window, hoverCol, hoverRow) && canPlaceTower(hoverCol, hoverRow);
+        if (showPreview)   // range dell'anteprima: si vede dove colpirà prima di piazzarla
+            drawTowerRange(ourShader, gridModel, hoverCol, hoverRow, previewRotation);
 
         glDisable(GL_BLEND);                                         //spegni
 
@@ -300,15 +307,26 @@ int main()
         modelShader.setFloat("alpha", 1.0f);   // torri piazzate: opache
         for (const Tower& t : towers)
         {
-            modelShader.setMat4("model", towerModelMatrix(t.col, t.row, t.rotation));
+            glm::mat4 model = towerModelMatrix(t.col, t.row, t.rotation);
+            // animazione di attacco (rinculo): mentre il range lampeggia la rana è spostata
+            // indietro, cioè nel verso opposto a dove guarda (-front), di TOWER_RECOIL celle.
+            // È UNA traslazione messa a SINISTRA della model matrix: agisce per ultima,
+            // quando la rana è già in pixel sulla sua cella. Finito il lampeggio non la si
+            // applica più e la rana torna da sola nella posizione di partenza, perché
+            // la model matrix viene ricostruita da zero a ogni frame.
+            if (t.flashTimer > 0.0f)
+            {
+                glm::vec2 back = -glm::vec2(towerFront(t.rotation)) * TOWER_RECOIL * cell;   // celle -> pixel
+                model = glm::translate(glm::mat4(1.0f), glm::vec3(back, 0.0f)) * model;
+            }
+            modelShader.setMat4("model", model);
             towerModel.Draw(modelShader);
         }
 
         // anteprima: la rana semitrasparente sulla cella sotto il mouse, solo se lì si può piazzare.
         // Si disegna DOPO le torri opache: il blending mescola il colore del frammento con quello
         // già presente nel framebuffer, quindi ciò che sta "dietro" deve essere già stato disegnato.
-        int hoverCol, hoverRow;
-        if (screenToCell(window, hoverCol, hoverRow) && canPlaceTower(hoverCol, hoverRow))
+        if (showPreview)
         {
             glEnable(GL_BLEND);
             // colore finale = alpha * frammento + (1 - alpha) * sfondo
@@ -361,6 +379,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     t.row = row;
     t.cooldown = 0.0f;
     t.rotation = previewRotation;   // piazzata girata come l'anteprima
+    t.flashTimer = 0.0f;            // range spento finché non attacca
     towers.push_back(t); //Lista di tutte le torri
 }
 
@@ -387,6 +406,36 @@ bool canPlaceTower(int col, int row)
         if (t.col == col && t.row == row) return false;
 
     return true;
+}
+
+// towerFront: direzione (in celle) in cui guarda una torre con la rotazione data.
+// Con rotation = 0 la testa della rana (dove sta il cappello, z negativa nel .obj) finisce
+// in alto sullo schermo, cioè verso le righe crescenti. Ogni quarto di giro è in senso orario:
+// su -> destra -> giù -> sinistra.
+// -------------------------------------------------------------------------------
+glm::ivec2 towerFront(int rotation)
+{
+    const glm::ivec2 directions[4] = {
+        glm::ivec2( 0,  1),   // 0: su
+        glm::ivec2( 1,  0),   // 1: destra
+        glm::ivec2( 0, -1),   // 2: giù
+        glm::ivec2(-1,  0)    // 3: sinistra
+    };
+    return directions[rotation];
+}
+
+// drawTowerRange: colora le TOWER_RANGE celle davanti alla torre (solo quelle dentro la griglia).
+// Il quadVAO, lo stile (colore) e il blending devono essere già impostati da chi la chiama.
+// -------------------------------------------------------------------------------
+void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row, int rotation)
+{
+    glm::ivec2 front = towerFront(rotation);
+    for (int k = 1; k <= TOWER_RANGE; k++) {
+        int c = col + front.x * k;
+        int r = row + front.y * k;
+        if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
+        drawQuad(shader, gridModel, glm::vec2(c + 0.5f, r + 0.5f), 1.0f);
+    }
 }
 
 // towerModelMatrix: model matrix del modello 3D della torre nella cella (col, row),
@@ -473,25 +522,33 @@ void updateEnemies(float dt)
 }
 
 // updateTowers: ogni torre, quando il cooldown è scaduto, colpisce il primo nemico
-// vivo che si trova nella sua area (TOWER_RANGE celle intorno), poi riparte il cooldown.
-// L'area è un quadrato di caselle: il nemico è a tiro se la sua cella dista al massimo
-// TOWER_RANGE sia in colonna sia in riga (distanza di Chebyshev), non un cerchio.
+// vivo che si trova nel suo range, poi riparte il cooldown.
+// Il range sono le TOWER_RANGE celle in fila DAVANTI alla rana (direzione data da towerFront):
+// il nemico è a tiro se la sua cella è (col, row) + front * k, con k = 1 .. TOWER_RANGE.
 // Se nessun nemico è a tiro il cooldown resta scaduto: la torre colpisce appena qualcuno entra.
+// A ogni colpo si accende flashTimer: il render loop disegna il range finché è > 0 (lampeggio).
 // ------------------------------------------------------------------------------
 void updateTowers(float dt)
 {
     for (Tower& t : towers) {
+        t.flashTimer -= dt;
         t.cooldown -= dt;
         if (t.cooldown > 0.0f) continue;
+        glm::ivec2 front = towerFront(t.rotation);
         for (Enemy& e : enemies) {
             if (!e.alive) continue;
             int col = (int)std::floor(e.position.x);   // cella in cui si trova il nemico
             int row = (int)std::floor(e.position.y);
-            if (std::abs(col - t.col) <= TOWER_RANGE && std::abs(row - t.row) <= TOWER_RANGE) {
+            bool inRange = false;
+            for (int k = 1; k <= TOWER_RANGE; k++)
+                if (col == t.col + front.x * k && row == t.row + front.y * k)
+                    inRange = true;
+            if (inRange) {
                 e.hp -= TOWER_DAMAGE;
                 if (e.hp <= 0)
                     e.alive = false;                    // sconfitto
                 t.cooldown = TOWER_FIRE_INTERVAL;
+                t.flashTimer = TOWER_FLASH_TIME;        // accende il lampeggio del range
                 break;                                  // un colpo alla volta
             }
         }
