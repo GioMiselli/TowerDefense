@@ -20,7 +20,13 @@ else()
     find_package(OpenGL REQUIRED)
     find_package(glfw3 3.3 REQUIRED)
     target_link_libraries(TowerDefense PRIVATE glfw OpenGL::GL)
+    # Assimp (caricamento modelli .obj): su macOS con `brew install assimp`
+    find_package(assimp REQUIRED)
+    target_link_libraries(TowerDefense PRIVATE assimp::assimp)
 endif()
 
-target_compile_definitions(TowerDefense PRIVATE GL_SILENCE_DEPRECATION SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders/" ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/")
+target_compile_definitions(TowerDefense PRIVATE GL_SILENCE_DEPRECATION
+    SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders/"
+    ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/"
+    RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/")
 set_target_properties(TowerDefense PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

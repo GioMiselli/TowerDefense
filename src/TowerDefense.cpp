@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "shader_s.h"
 #include "stb_image.h"
+#include "model.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -12,6 +13,9 @@
 //Definizione funzioni
 void processInput(GLFWwindow* window);
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
+void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods);
+bool canPlaceTower(int col, int row);
+glm::mat4 towerModelMatrix(int col, int row, int rotation);
 std::vector<float> makeGrid(int rows, int cols);
 unsigned int loadTexture(const char* path);
 void makePath();
@@ -72,6 +76,7 @@ float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasc
 struct Tower {
     int   col, row;       // cella occupata
     float cooldown;       // secondi che mancano al prossimo colpo (<= 0: pronta a colpire)
+    int   rotation;       // orientamento del modello: 0..3 quarti di giro (0 = guarda avanti)
 };
 
 const int   TOWER_RANGE         = 1;     // raggio in celle: colpisce le celle intorno (area 3x3)
@@ -79,7 +84,19 @@ const int   TOWER_DAMAGE        = 1;     // vita tolta a ogni colpo
 const float TOWER_FIRE_INTERVAL = 0.8f;  // secondi tra due colpi della stessa torre
 const float TOWER_SIZE          = 1.0f;  // lato del quadratino, in celle
 
+// Modello 3D della torre (rana + cappello, esportato da Blender).
+// Ingombro letto dal .obj: x in [-1.34, 1.34], z in [-2.29, 1.02] (y è l'altezza, verso l'alto).
+// Visto DALL'ALTO l'impronta è x (larghezza ~2.7) per z (lunghezza ~3.3): la scaliamo di
+// TOWER_SIZE / 3.3 così il lato più lungo riempie la cella, e la centriamo (centro in z = -0.635).
+const float TOWER_MODEL_SIZE     = 3.3f;    // lato più lungo dell'impronta vista dall'alto (unità del modello)
+const float TOWER_MODEL_CENTER_Z = -0.635f; // centro dell'impronta lungo z (unità del modello)
+
 std::vector<Tower> towers;
+
+// Anteprima (preview) della torre sotto il mouse: rotazione scelta con il tasto R.
+// La torre piazzata con il click prende questa rotazione.
+const float PREVIEW_ALPHA   = 0.5f;   // opacità dell'anteprima (0 = invisibile, 1 = piena)
+int         previewRotation = 0;      // 0..3 quarti di giro
 
 int main()
 {
@@ -106,6 +123,7 @@ int main()
     }
     glfwMakeContextCurrent(window);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
+    glfwSetKeyCallback(window, key_callback);   // tasto R: ruota l'anteprima della torre
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
@@ -156,13 +174,30 @@ int main()
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
     glEnableVertexAttribArray(1);
 
-    // texture di torri e nemici (0 = immagine mancante -> quadratino colorato)
+    // texture dei nemici (0 = immagine mancante -> quadratino colorato)
     // ---------------------------------------------------------------------------
-    unsigned int towerTexture = loadTexture(ASSETS_DIR "torre.png");
     unsigned int enemyTexture = loadTexture(ASSETS_DIR "nemico.png");
     ourShader.use();
     ourShader.setInt("texture1", 0);   // il sampler legge dalla texture unit 0
     glActiveTexture(GL_TEXTURE0);
+
+    // modello 3D della torre: shader dedicato (posizione + normale) e classe Model delle slide 9.2
+    // ---------------------------------------------------------------------------
+    Shader modelShader(SHADER_DIR "model.vs", SHADER_DIR "model.fs");
+    Model towerModel(RESOURCES_DIR "Rana+Cappello.obj");
+    // uniform che non cambiano mai: si impostano una volta sola, restano salvati nel programma shader
+    modelShader.use();
+    modelShader.setMat4("view", glm::mat4(1.0f));   // nessuna camera: guardiamo lungo -z
+    // luce: valori fissi della slide 9.1 "Light properties" (Example 23 li anima con sin(), qui no:
+    // una luce che cambia colore renderebbe illeggibili le fasce del toon)
+    modelShader.setVec3("light.ambient", 0.2f, 0.2f, 0.2f);
+    modelShader.setVec3("light.diffuse", 0.5f, 0.5f, 0.5f);
+    modelShader.setVec3("light.specular", 1.0f, 1.0f, 1.0f);
+    // materiale come in Example 23, ma verde rana (il modello non ha texture)
+    modelShader.setVec3("material.ambient", 0.3f, 0.75f, 0.3f);
+    modelShader.setVec3("material.diffuse", 0.3f, 0.75f, 0.3f);
+    modelShader.setVec3("material.specular", 0.5f, 0.5f, 0.5f);
+    modelShader.setFloat("material.shininess", 32.0f);
 
 // percorso -> celle colorate
     makePath();
@@ -200,12 +235,15 @@ int main()
         // render
         // ------
         glClearColor(0.08f, 0.09f, 0.11f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        // si pulisce anche lo z-buffer: serve ai modelli 3D delle torri
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         ourShader.use();
 
         // --- Projection ortografica: pixel [0,fbW]x[0,fbH] -> NDC [-1,1]x[-1,1] ---
-        glm::mat4 projection = glm::ortho(0.0f, (float)fbW, 0.0f, (float)fbH);
+        // near/far larghi (-1000, 1000): i modelli 3D delle torri hanno spessore in z (in pixel)
+        // e con i valori di default (-1, 1) verrebbero tagliati. Per la scena piatta (z = 0) non cambia nulla.
+        glm::mat4 projection = glm::ortho(0.0f, (float)fbW, 0.0f, (float)fbH, -1000.0f, 1000.0f);
         ourShader.setMat4("projection", projection);
 
         // --- Model della griglia: scrivi translate poi scale -> sul vertice agisce prima la scala ---
@@ -220,8 +258,7 @@ int main()
         for (const glm::vec2& c : pathCells)
              drawQuad(ourShader, gridModel, c, 1.0f);
 
-        // range delle torri -> caselle colorate TRASPARENTI
-        glBindVertexArray(quadVAO);
+        // range delle torri -> caselle colorate TRASPARENTI (quadVAO è ancora bindato)
         setStyle(ourShader, glm::vec3(1.0f, 0.4f, 0.7f), 0);   // rosa
 
         glEnable(GL_BLEND);                                       //accendi  trasparenza
@@ -239,21 +276,53 @@ int main()
 
         glDisable(GL_BLEND);                                         //spegni
 
-       
-
         // griglia
         setStyle(ourShader, glm::vec3(0.75f), 0);
         ourShader.setMat4("model", gridModel);
         glBindVertexArray(gridVAO);
         glDrawArrays(GL_LINES, 0, gridVertexCount);
 
-        // torri -> centro cella (col + 0.5, riga + 0.5)
-        glBindVertexArray(quadVAO);
-        setStyle(ourShader, glm::vec3(0.2f, 0.4f, 1.0f), towerTexture);
+        // torri -> modello 3D (rana + cappello) al centro della cella
+        // ---------------------------------------------------------------
+        // Il modello è 3D, quindi serve il depth test (z-buffer): senza, i triangoli dietro
+        // potrebbero essere disegnati sopra quelli davanti. Lo accendiamo solo qui:
+        // il resto della scena è piatto (z = 0) e viene disegnato nell'ordine del codice.
+        glEnable(GL_DEPTH_TEST);
+        modelShader.use();
+        modelShader.setMat4("projection", projection);   // la stessa della scena 2D
+        // Luce puntiforme (come lightPos di Example 23) in coordinate pixel: sopra l'angolo
+        // in alto a sinistra della griglia, 3 celle "fuori dallo schermo" verso l'osservatore (+z).
+        // Si ricalcola a ogni frame perché origin e cell cambiano se si ridimensiona la finestra.
+        modelShader.setVec3("light.position", glm::vec3(origin.x, origin.y + gridH, 3.0f * cell));
+        // Posizione dell'osservatore per lo speculare. Con la proiezione ortografica non c'è una
+        // camera vera: la mettiamo sopra il centro dello schermo, lontano lungo +z (direzione di vista -z).
+        modelShader.setVec3("viewPos", glm::vec3(fbW * 0.5f, fbH * 0.5f, 1000.0f));
+        modelShader.setFloat("alpha", 1.0f);   // torri piazzate: opache
         for (const Tower& t : towers)
-            drawQuad(ourShader, gridModel, glm::vec2(t.col + 0.5f, t.row + 0.5f), TOWER_SIZE);
+        {
+            modelShader.setMat4("model", towerModelMatrix(t.col, t.row, t.rotation));
+            towerModel.Draw(modelShader);
+        }
+
+        // anteprima: la rana semitrasparente sulla cella sotto il mouse, solo se lì si può piazzare.
+        // Si disegna DOPO le torri opache: il blending mescola il colore del frammento con quello
+        // già presente nel framebuffer, quindi ciò che sta "dietro" deve essere già stato disegnato.
+        int hoverCol, hoverRow;
+        if (screenToCell(window, hoverCol, hoverRow) && canPlaceTower(hoverCol, hoverRow))
+        {
+            glEnable(GL_BLEND);
+            // colore finale = alpha * frammento + (1 - alpha) * sfondo
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            modelShader.setFloat("alpha", PREVIEW_ALPHA);
+            modelShader.setMat4("model", towerModelMatrix(hoverCol, hoverRow, previewRotation));
+            towerModel.Draw(modelShader);
+            glDisable(GL_BLEND);
+        }
+        glDisable(GL_DEPTH_TEST);
 
         // nemici -> dopo le torri, così passano sopra
+        ourShader.use();   // si torna allo shader 2D
+        glBindVertexArray(quadVAO);
         setStyle(ourShader, glm::vec3(1.0f, 0.3f, 0.3f), enemyTexture);
         for (const Enemy& e : enemies)
             if (e.alive) drawQuad(ourShader, gridModel, e.position, ENEMY_SIZE);
@@ -285,20 +354,67 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 
     int col, row;
     if (!screenToCell(window, col, row)) return;   // click fuori dalla griglia
-
-
-    //controllo di non aver messo una strega sopra al path
-    for (const glm::vec2& p : pathCells)
-        if ((int)std::floor(p.x) == col && (int)std::floor(p.y) == row) return;
-
-    for (const Tower& t : towers) //controlla se la cella è già occupata(max 1 torre)
-        if (t.col == col && t.row == row) return; 
+    if (!canPlaceTower(col, row)) return;          // cella sul percorso o già occupata
 
     Tower t;            //Definizione nuova torre
     t.col = col;
     t.row = row;
-    t.cooldown = 0.0f;   
+    t.cooldown = 0.0f;
+    t.rotation = previewRotation;   // piazzata girata come l'anteprima
     towers.push_back(t); //Lista di tutte le torri
+}
+
+// key_callback: GLFW la chiama una volta per ogni pressione/rilascio di un tasto.
+// A differenza di glfwGetKey in processInput (che dice se il tasto è giù in QUESTO frame),
+// qui riceviamo il singolo evento GLFW_PRESS: tenendo premuto R la rana ruota una volta sola.
+// -------------------------------------------------------------------------------
+void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods)
+{
+    if (key == GLFW_KEY_R && action == GLFW_PRESS)
+        previewRotation = (previewRotation + 1) % 4;   // 0 -> 1 -> 2 -> 3 -> 0
+}
+
+// canPlaceTower: true se nella cella si può mettere una torre (non sul percorso, non già occupata).
+// Serve sia al click (piazzamento) sia all'anteprima (si mostra solo dove il click funzionerebbe).
+// -------------------------------------------------------------------------------
+bool canPlaceTower(int col, int row)
+{
+    //controllo di non aver messo una strega sopra al path
+    for (const glm::vec2& p : pathCells)
+        if ((int)std::floor(p.x) == col && (int)std::floor(p.y) == row) return false;
+
+    for (const Tower& t : towers) //controlla se la cella è già occupata(max 1 torre)
+        if (t.col == col && t.row == row) return false;
+
+    return true;
+}
+
+// towerModelMatrix: model matrix del modello 3D della torre nella cella (col, row),
+// girato di rotation quarti di giro. Usa origin e cell (layout della griglia di questo frame).
+// -------------------------------------------------------------------------------
+glm::mat4 towerModelMatrix(int col, int row, int rotation)
+{
+    float modelScale = cell * TOWER_SIZE / TOWER_MODEL_SIZE;   // unità del modello -> pixel
+    // centro della cella in pixel: origine della griglia + (col + 0.5, riga + 0.5) celle
+    glm::vec2 center = origin + glm::vec2(col + 0.5f, row + 0.5f) * cell;
+
+    // si scrive translate -> scale -> rotate -> rotate -> translate: sul vertice agisce prima l'ultima, cioè:
+    // 1) l'impronta del modello viene centrata nell'origine (spostamento lungo z);
+    // 2) rotazione "orizzontale" di rotation * 90° attorno a Y, l'asse verticale del modello:
+    //    la rana gira su se stessa restando appoggiata, come sul pavimento in Blender.
+    //    Angolo NEGATIVO = senso orario visto dall'alto (regola della mano destra: con il pollice
+    //    lungo +Y, che punta verso l'osservatore, un angolo positivo gira in senso antiorario);
+    // 3) rotazione di +90° attorno a X: (x, y, z) -> (x, -z, y). L'alto del modello (+y)
+    //    finisce verso l'osservatore (+z): guardando lungo -z vediamo la rana DALL'ALTO;
+    // 4) scala uniforme da unità del modello a pixel;
+    // 5) spostamento al centro della cella.
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(center, 0.0f));
+    model = glm::scale(model, glm::vec3(modelScale));
+    model = glm::rotate(model, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(-90.0f * rotation), glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::translate(model, glm::vec3(0.0f, 0.0f, -TOWER_MODEL_CENTER_Z));
+    return model;
 }
 
 // makeGrid: crea i vertici della griglia in "spazio griglia" (1 unità = 1 cella,
