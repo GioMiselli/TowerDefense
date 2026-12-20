@@ -4,7 +4,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-file(GLOB SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+# file sorgente compilati (elencati a mano, così si vede cosa entra nel programma)
+set(SOURCES
+    src/TowerDefense.cpp
+    src/stb_image.cpp
+)
 add_executable(TowerDefense ${SOURCES} external/glad/src/glad.c)
 target_include_directories(TowerDefense PRIVATE include external/glad/include external/glm)
 
@@ -27,6 +31,5 @@ endif()
 
 target_compile_definitions(TowerDefense PRIVATE GL_SILENCE_DEPRECATION
     SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders/"
-    ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/"
     RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/")
 set_target_properties(TowerDefense PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
