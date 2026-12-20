@@ -1,6 +1,6 @@
 #version 330 core
 // Vertex shader dei modelli 3D: copia di Example 23 (shader.vs).
-// VERTEX PROCESSING: porta posizione e normale in world space (qui: pixel del framebuffer)
+// VERTEX PROCESSING: porta posizione e normale in world space (1 unità = 1 cella)
 // e le passa al rasterizzatore, che le interpola per ogni frammento.
 layout (location = 0) in vec3 aPos;       // Vertex.Position (mesh.h)
 layout (location = 1) in vec3 aNormal;    // Vertex.Normal   (mesh.h)

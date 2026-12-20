@@ -1,10 +1,22 @@
+// Tower Defense 3D - demo per il corso di Computer Graphics.
+//
+// Da dove viene il codice (cartella OpenGL/ con gli esempi e le demo del corso):
+// - struttura di main, finestra GLFW, GLAD, render loop, deltaTime, processInput,
+//   framebuffer_size_callback, VAO/VBO, luce e materiale:          Examples/Example 23/Main.cpp
+// - classi Shader (shader_s.h), Model e Mesh (model.h, mesh.h):     Example 23 e demos (slide LAB 9.2)
+// - caricamento e disegno dei modelli (Model ... ; model.Draw()):   demos/Loader/Main.cpp
+// - blending con GL_SRC_ALPHA e HUD con glm::ortho in pixel:         demos/Text_Rendering/Main.cpp
+// - stato della partita con enum GameState:                         demos/Simple_Game/Main.cpp
+// - toon shading in model.fs:                                       Phong di Example 23 + lezione L07
+// - click -> cella (screenToCell):                                  ray casting visto a lezione
+// Il resto (logica di gioco, animazioni a pose, font a quadratini, camera sui 4 lati)
+// è scritto per questo gioco.
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "shader_s.h"
 #include "model.h"
-#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -14,23 +26,39 @@
 // --------
 const int   GRID_ROWS = 8;
 const int   GRID_COLS = 12;
-const float MARGIN = 40.0f;     // spazio libero attorno alla griglia
+const float MARGIN = 40.0f;     // distanza delle scritte dell'HUD dal bordo della finestra (pixel)
 
 // HUD (scritte a schermo). Il testo è fatto di quadratini ("pixel" del font, vedi FONT più sotto).
 // La dimensione di un pixel del font dipende dall'altezza del framebuffer: così le scritte
 // scalano con la finestra e su Retina (framebuffer doppio) restano della stessa grandezza apparente.
 const float HUD_PIXEL_RATIO  = 1.0f / 180.0f;  // pixel del font = fbH / 180
-const float HUD_BAR_PIXELS   = 11.0f;          // fascia in alto riservata al contatore: 2 sopra + 7 di lettera + 2 sotto
 const float BANNER_SCALE     = 2.5f;           // le scritte al centro sono 2.5 volte più grandi del contatore
+const float HELP_SCALE       = 0.7f;           // i comandi in basso sono un po' più piccoli del contatore
 const float WAVE_BANNER_TIME = 2.0f;           // secondi in cui resta "INIZIO ONDATA" (poi partono i nemici)
 const int   GLYPH_W          = 5;              // colonne di un carattere del font
 const int   GLYPH_H          = 7;              // righe di un carattere del font
 const int   GLYPH_ADVANCE    = 6;              // spostamento tra un carattere e il successivo: 5 + 1 di spazio
 
-// layout della griglia sullo schermo: calcolati a ogni frame nel render loop,
-// globali perché servono anche alla mouse_button_callback per capire la cella cliccata
-float cell = 1.0f;               // lato di una cella (pixel del framebuffer)
-glm::vec2 origin(0.0f);          // angolo in basso a sinistra della griglia (pixel del framebuffer)
+// camera: fissa, guarda il centro della griglia dall'alto e da davanti (come lookAt di Example 23).
+// Mondo: asse Y verso l'alto, griglia sul pavimento y = 0, 1 unità = 1 cella.
+// La cella (col, riga) occupa x in [col, col+1] e z in [-(riga+1), -riga]: le righe crescono
+// allontanandosi dalla camera (-z), così sullo schermo salgono verso l'alto.
+const float CAMERA_FOV_DEG   = 45.0f;   // campo visivo verticale (gradi), come camera.Zoom degli esempi
+const float CAMERA_PITCH_DEG = 45.0f;   // inclinazione della camera sul pavimento: 90 = dritta dall'alto (solo cappelli)
+const float CAMERA_DISTANCE      = 14.5f;   // distanza dal centro della griglia, vista da davanti o da dietro (celle)
+const float CAMERA_DISTANCE_SIDE = 16.5f;   // distanza vista dai lati: la griglia è più lunga che larga (celle)
+// luce puntiforme, rispetto al centro della griglia: a sinistra, in alto e verso la camera.
+// Gira insieme alla camera, così rane e funghi sono sempre illuminati dal lato di chi guarda.
+const glm::vec3 LIGHT_OFFSET(-6.0f, 8.0f, 6.0f);
+
+// lato da cui guarda la camera: 0 = davanti (vista iniziale), 1 = destra, 2 = dietro, 3 = sinistra.
+// Si cambia con A e D (vedi key_callback); ogni lato è un quarto di giro attorno alla griglia.
+int cameraSide = 0;
+
+// matrici della camera: calcolate a ogni frame nel render loop,
+// globali perché servono anche a screenToCell (click e anteprima) per capire la cella sotto il mouse
+glm::mat4 view       = glm::mat4(1.0f);
+glm::mat4 projection = glm::mat4(1.0f);
 
 // timing
 float deltaTime = 0.0f;  // tempo tra il frame corrente e il precedente (secondi)
@@ -50,17 +78,13 @@ const int   TOTAL_ENEMIES  = 50;     // nemici da far nascere in tutta la partit
 const float SPAWN_INTERVAL = 1.5f;   // secondi tra la nascita di due nemici
 const float ENEMY_SPEED    = 2.0f;   // celle al secondo
 const float ENEMY_SIZE     = 0.95f;  // lato del cappello del fungo visto dall'alto, in celle (1 = tutta la cella)
-const float ENEMY_TILT_DEG = 45.0f;  // inclinazione del fungo all'indietro, in gradi: 0 = visto dall'alto
-                                     // (solo il cappello), più è grande più si vede il gambo sotto il cappello
 
 // Modello 3D del nemico (fungo, esportato da Blender).
 // Ingombro letto dal .obj: x in [-1.32, 0.81], y in [0, 1.87] (altezza, verso l'alto), z in [-1.08, 1.09].
 // Il pezzo più largo è il cappello (circa 2.17 di lato): lo scaliamo di ENEMY_SIZE / 2.17.
-// Il perno (pivot) del fungo è il centro di questo ingombro: lì il modello viene inclinato
-// e poi messo al centro della cella, così resta allineato alla griglia qualunque sia l'inclinazione.
+// Il piede è già a y = 0 (poggia sul pavimento); per centrarlo nella cella si sposta l'impronta in x e z.
 const float ENEMY_MODEL_SIZE     = 2.17f;   // lato più lungo dell'ingombro visto dall'alto (unità del modello)
 const float ENEMY_MODEL_CENTER_X = -0.255f; // centro dell'ingombro lungo x (unità del modello)
-const float ENEMY_MODEL_CENTER_Y = 0.925f;  // centro dell'ingombro lungo y, cioè a metà altezza (unità del modello)
 const float ENEMY_MODEL_CENTER_Z = 0.005f;  // centro dell'ingombro lungo z (unità del modello)
 const int   ENEMY_HP       = 3;      // vita iniziale di ogni nemico
 
@@ -71,8 +95,8 @@ const int   ENEMY_FALL_POSES  = 4;      // pose della caduta: 22.5°, 45°, 67.5
 const float ENEMY_GROUND_TIME = 0.4f;   // secondi in cui resta sdraiato a terra prima di sparire
 const float ENEMY_DEATH_TIME  = ENEMY_FALL_TIME + ENEMY_GROUND_TIME;   // durata totale (secondi)
 
-// Percorso fisso, scritto come centri delle caselle (col + 0.5, riga + 0.5):
-// così i nemici restano allineati alla griglia qualunque sia la sua dimensione sullo schermo.
+// Percorso fisso, scritto come centri delle caselle (col + 0.5, riga + 0.5) in spazio griglia:
+// così i nemici camminano esattamente al centro delle celle.
 // Il primo punto è lo spawn, l'ultimo la fine del percorso (almeno 2 punti).
 // Ora: linea retta orizzontale sulla riga centrale, dalla prima all'ultima colonna.
 const int PATH_ROW = GRID_ROWS / 2;   // riga del percorso -> abbiamo deciso noi che è quella centrale
@@ -89,7 +113,7 @@ float spawnTimer = SPAWN_INTERVAL;   // parte già "pieno": il primo nemico nasc
 // -------------------
 // La partita è in corso finché non si vince (tutti i nemici sconfitti) o si perde
 // (sono arrivati alla fine del percorso troppi nemici: la base finisce le vite).
-enum GameState { PLAYING, VICTORY, DEFEAT };
+enum GameState { PLAYING, VICTORY, DEFEAT };   // stessa idea di GameState in demos/Simple_Game
 GameState gameState = PLAYING;
 
 const int BASE_LIVES = 10;                    // nemici che possono arrivare in fondo prima della sconfitta
@@ -124,12 +148,13 @@ const int   TOWER_FLIP_POSES    = 4;     // pose ruotate del backflip: 72°, 144
 const float TOWER_SIZE          = 1.0f;  // lato più lungo della rana vista dall'alto, in celle
 
 // Modello 3D della torre (rana + cappello, esportato da Blender).
-// Ingombro letto dal .obj: x in [-1.34, 1.34], z in [-2.29, 1.02] (y è l'altezza, verso l'alto).
+// Ingombro letto dal .obj: x in [-1.34, 1.34], y in [-0.16, 2.07] (altezza, cappello compreso), z in [-2.29, 1.02].
 // Visto DALL'ALTO l'impronta è x (larghezza ~2.7) per z (lunghezza ~3.3): la scaliamo di
 // TOWER_SIZE / 3.3 così il lato più lungo riempie la cella, e la centriamo (centro in z = -0.635).
 const float TOWER_MODEL_SIZE     = 3.3f;    // lato più lungo dell'impronta vista dall'alto (unità del modello)
 const float TOWER_MODEL_CENTER_Z = -0.635f; // centro dell'impronta lungo z (unità del modello)
-const float TOWER_MODEL_CENTER_Y = 0.5f;    // mezza altezza della rana (y in [-0.16, 1.16]): perno del backflip
+const float TOWER_MODEL_CENTER_Y = 0.5f;    // perno del backflip: centro del corpo della rana (unità del modello)
+const float TOWER_MODEL_BOTTOM_Y = -0.16f;  // y dei piedi: si alza il modello di tanto, così poggia sul pavimento
 
 std::vector<Tower> towers;
 
@@ -137,6 +162,11 @@ std::vector<Tower> towers;
 // La torre piazzata con il click prende questa rotazione.
 const float PREVIEW_ALPHA   = 0.5f;   // opacità dell'anteprima (0 = invisibile, 1 = piena)
 const float RANGE_ALPHA     = 0.35f;  // opacità delle caselle rosa del range
+const float BANNER_ALPHA    = 0.6f;   // opacità della fascia nera dietro le scritte al centro
+
+// colori dei modelli (material.ambient e material.diffuse del toon shader, RGB da 0 a 1)
+const glm::vec3 FROG_COLOR(0.3f, 0.75f, 0.3f);    // verde rana
+const glm::vec3 ENEMY_COLOR(0.9f, 0.1f, 0.1f);    // rosso fungo
 int         previewRotation = 0;      // 0..3 quarti di giro
 
 // dichiarazioni delle funzioni (definite dopo main)
@@ -146,8 +176,9 @@ void processInput(GLFWwindow* window);
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods);
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods);
 bool canPlaceTower(int col, int row);
-glm::mat4 towerModelMatrix(const glm::mat4& gridModel, int col, int row, int rotation, float flipAngle);
-glm::mat4 enemyModelMatrix(const glm::mat4& gridModel, glm::vec2 position, float fallAngle);
+glm::vec3 gridToWorld(glm::vec2 p);
+glm::mat4 towerModelMatrix(int col, int row, int rotation, float flipAngle);
+glm::mat4 enemyModelMatrix(glm::vec2 position, float fallAngle);
 float towerFlipAngle(const Tower& t);
 float enemyFallAngle(const Enemy& e);
 glm::ivec2 towerFront(int rotation);
@@ -156,7 +187,7 @@ void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row
 std::vector<float> makeGrid(int rows, int cols);
 void makePath();
 bool screenToCell(GLFWwindow* window, int& col, int& row);
-void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float size);
+void drawQuad(Shader& shader, const glm::mat4& baseModel, glm::vec2 pos);
 void updateSpawner(float dt);
 void updateEnemies(float dt);
 void updateTowers(float dt);
@@ -170,7 +201,7 @@ void drawBanner(Shader& shader, const std::string& text, int fbW, int fbH, float
 
 int main()
 {
-    // glfw: inizializzazione e configurazione
+    // glfw: inizializzazione e configurazione (da Example 23)
     // ---------------------------------------
     glfwInit();
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -193,9 +224,9 @@ int main()
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
-    glfwSetKeyCallback(window, key_callback);   // tasto R: ruota l'anteprima della torre
+    glfwSetKeyCallback(window, key_callback);   // tasti R (ruota la rana), A e D (gira la camera)
 
-    // glad: carica i puntatori alle funzioni OpenGL
+    // glad: carica i puntatori alle funzioni OpenGL (da Example 23)
     // ---------------------------------------------
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
@@ -203,7 +234,7 @@ int main()
         return -1;
     }
 
-    // stato globale di OpenGL: trasparenza sempre accesa, come nella demo Text_Rendering.
+    // stato globale di OpenGL: trasparenza sempre accesa (da demos/Text_Rendering).
     // colore finale = alpha * frammento + (1 - alpha) * colore già presente nel framebuffer.
     // Con alpha = 1 (quasi tutto) il frammento copre e basta; solo range, fascia del banner
     // e anteprima della rana usano alpha < 1.
@@ -251,14 +282,14 @@ int main()
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
-    // modelli 3D di torre e nemico: shader dedicato (posizione + normale) e classe Model delle slide 9.2
+    // modelli 3D di torre e nemico: shader dedicato (posizione + normale) e classe Model
+    // delle slide LAB 9.2, caricati e disegnati come in demos/Loader
     // ---------------------------------------------------------------------------
     Shader modelShader(SHADER_DIR "model.vs", SHADER_DIR "model.fs");
     Model towerModel(RESOURCES_DIR "Rana+Cappello.obj");
     Model enemyModel(RESOURCES_DIR "Mushroom.obj");   // nemico: fungo (stesso shader toon delle rane)
     // uniform che non cambiano mai: si impostano una volta sola, restano salvati nel programma shader
     modelShader.use();
-    modelShader.setMat4("view", glm::mat4(1.0f));   // nessuna camera: guardiamo lungo -z
     // luce: valori fissi della slide 9.1 "Light properties" (Example 23 li anima con sin(), qui no:
     // una luce che cambia colore renderebbe illeggibili le fasce del toon)
     modelShader.setVec3("light.ambient", 0.2f, 0.2f, 0.2f);
@@ -276,7 +307,7 @@ int main()
     // i secondi di caricamento dei modelli, e la scritta iniziale e le monete "salterebbero"
     lastFrame = static_cast<float>(glfwGetTime());
 
-    // render loop
+    // render loop (struttura di Example 23: tempo, input, logica, disegno, swap)
     // -----------
     while (!glfwWindowShouldClose(window))
     {
@@ -305,22 +336,11 @@ int main()
         }
 
         // --- Dimensione reale in pixel (su Retina è il doppio della finestra) ---
-        // (il viewport lo aggiorna framebuffer_size_callback; qui serve per il layout della griglia)
+        // (il viewport lo aggiorna framebuffer_size_callback; qui serve per l'aspect ratio e per l'HUD)
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
-
-        // --- HUD: dimensione di un "pixel" del font e fascia in alto riservata al testo ---
-        float hudPixel = fbH * HUD_PIXEL_RATIO;
-        float hudBarH  = HUD_BAR_PIXELS * hudPixel;   // la griglia non entra in questa fascia
-
-        // --- Lato della cella: la griglia deve stare tutta nello spazio disponibile (sotto la fascia HUD) ---
-        cell = std::min((fbW - 2.0f * MARGIN) / GRID_COLS,
-                              (fbH - hudBarH - 2.0f * MARGIN) / GRID_ROWS);
-        cell = std::max(cell, 1.0f);
-        float gridW = cell * GRID_COLS;
-        float gridH = cell * GRID_ROWS;
-        // angolo in basso a sinistra: centrata in orizzontale, e in verticale nello spazio SOTTO la fascia HUD
-        origin = glm::vec2((fbW - gridW) * 0.5f, (fbH - hudBarH - gridH) * 0.5f);
+        if (fbH == 0) fbH = 1;   // finestra ridotta a icona: evita la divisione per zero nell'aspect ratio
+        float hudPixel = fbH * HUD_PIXEL_RATIO;   // dimensione di un "pixel" del font
 
         // render
         // ------
@@ -328,27 +348,40 @@ int main()
         // si pulisce anche lo z-buffer: serve ai modelli 3D (rane e funghi)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+        // --- Camera: view (glm::lookAt, come camera.h) e projection (glm::perspective) di Example 23,
+        //     ma con la camera ferma su uno dei 4 lati ---
+        // Vista da davanti la camera sta sopra il centro della griglia, alzata di CAMERA_PITCH_DEG
+        // e arretrata verso +z. Per gli altri lati si gira quella posizione di cameraSide quarti di giro
+        // attorno all'asse Y (verticale) che passa per il centro della griglia.
+        glm::vec3 target = gridToWorld(glm::vec2(GRID_COLS * 0.5f, GRID_ROWS * 0.5f));
+        float distance = CAMERA_DISTANCE;
+        if (cameraSide == 1 || cameraSide == 3)
+            distance = CAMERA_DISTANCE_SIDE;   // dai lati il lato lungo della griglia va in profondità
+        float pitch = glm::radians(CAMERA_PITCH_DEG);
+        glm::vec3 frontOffset = distance * glm::vec3(0.0f, sin(pitch), cos(pitch));   // camera vista da davanti
+        glm::mat4 cameraTurn = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f * cameraSide), glm::vec3(0.0f, 1.0f, 0.0f));
+        // vec4 con w = 0: è uno spostamento (direzione), non un punto, quindi la rotazione si applica e basta
+        glm::vec3 cameraPos = target + glm::vec3(cameraTurn * glm::vec4(frontOffset, 0.0f));
+        glm::vec3 lightPos  = target + glm::vec3(cameraTurn * glm::vec4(LIGHT_OFFSET, 0.0f));
+        view = glm::lookAt(cameraPos, target, glm::vec3(0.0f, 1.0f, 0.0f));
+        projection = glm::perspective(glm::radians(CAMERA_FOV_DEG), (float)fbW / (float)fbH, 0.1f, 100.0f);
+
         ourShader.use();
         ourShader.setFloat("alpha", 1.0f);   // opaco, salvo dove indicato
-
-        // --- Projection ortografica: pixel [0,fbW]x[0,fbH] -> NDC [-1,1]x[-1,1] ---
-        // near/far larghi (-1000, 1000): i modelli 3D hanno spessore in z (in pixel)
-        // e con i valori di default (-1, 1) verrebbero tagliati. Per la scena piatta (z = 0) non cambia nulla.
-        glm::mat4 projection = glm::ortho(0.0f, (float)fbW, 0.0f, (float)fbH, -1000.0f, 1000.0f);
         ourShader.setMat4("projection", projection);
+        ourShader.setMat4("view", view);
 
-        // --- Model della griglia: scrivi translate poi scale -> sul vertice agisce prima la scala ---
-        // Porta lo spazio griglia (1 unità = 1 cella) nei pixel del framebuffer. Scala anche la z,
-        // così i modelli 3D restano proporzionati; per griglia e quad (z = 0) non cambia nulla.
+        // --- Model della griglia: porta lo "spazio griglia" (x = colonna, y = riga, 1 unità = 1 cella)
+        // sul pavimento del mondo. Rotazione di -90° attorno a X: (x, y, 0) -> (x, 0, -y).
+        // Percorso, range e linee della griglia sono disegnati in spazio griglia e passano tutti da qui.
         glm::mat4 gridModel = glm::mat4(1.0f);
-        gridModel = glm::translate(gridModel, glm::vec3(origin, 0.0f));
-        gridModel = glm::scale(gridModel, glm::vec3(cell, cell, cell));
+        gridModel = glm::rotate(gridModel, glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 
         // percorso -> prima della griglia, così le linee restano sopra
         glBindVertexArray(quadVAO);
         ourShader.setVec3("color", glm::vec3(0.8f, 0.7f, 0.55f));   // marroncino chiaro
         for (const glm::vec2& c : pathCells)
-            drawQuad(ourShader, gridModel, c, 1.0f);
+            drawQuad(ourShader, gridModel, c);
 
         // range delle torri -> caselle rosa TRASPARENTI (quadVAO è ancora bindato)
         ourShader.setVec3("color", glm::vec3(1.0f, 0.4f, 0.7f));   // rosa
@@ -377,56 +410,59 @@ int main()
 
         // torri -> modello 3D (rana + cappello) al centro della cella
         // ---------------------------------------------------------------
-        // Il modello è 3D, quindi serve il depth test (z-buffer): senza, i triangoli dietro
-        // potrebbero essere disegnati sopra quelli davanti. Lo accendiamo solo qui:
-        // il resto della scena è piatto (z = 0) e viene disegnato nell'ordine del codice.
+        // I modelli sono 3D, quindi serve il depth test (z-buffer): senza, i triangoli dietro
+        // potrebbero essere disegnati sopra quelli davanti. Lo accendiamo solo qui: il pavimento
+        // (percorso, range, griglia) sta sotto a tutto ed è già stato disegnato, così le linee
+        // della griglia non "sfarfallano" con le celle del percorso che stanno sullo stesso piano.
         glEnable(GL_DEPTH_TEST);
         modelShader.use();
-        modelShader.setMat4("projection", projection);   // la stessa della scena 2D
-        // Luce puntiforme (come lightPos di Example 23) in coordinate pixel: sopra l'angolo
-        // in alto a sinistra della griglia, 3 celle "fuori dallo schermo" verso l'osservatore (+z).
-        // Si ricalcola a ogni frame perché origin e cell cambiano se si ridimensiona la finestra.
-        modelShader.setVec3("light.position", glm::vec3(origin.x, origin.y + gridH, 3.0f * cell));
-        // Posizione dell'osservatore per lo speculare. Con la proiezione ortografica non c'è una
-        // camera vera: la mettiamo sopra il centro dello schermo, lontano lungo +z (direzione di vista -z).
-        modelShader.setVec3("viewPos", glm::vec3(fbW * 0.5f, fbH * 0.5f, 1000.0f));
+        modelShader.setMat4("projection", projection);
+        modelShader.setMat4("view", view);
+        modelShader.setVec3("light.position", lightPos);    // come lightPos di Example 23
+        modelShader.setVec3("viewPos", cameraPos);          // osservatore per lo speculare = la camera
         modelShader.setFloat("alpha", 1.0f);   // torri piazzate: opache
         // materiale verde rana (il modello non ha texture). Va reimpostato a ogni frame
         // perché più sotto i funghi lo cambiano in rosso: l'uniform tiene l'ultimo valore scritto.
-        modelShader.setVec3("material.ambient", 0.3f, 0.75f, 0.3f);
-        modelShader.setVec3("material.diffuse", 0.3f, 0.75f, 0.3f);
+        modelShader.setVec3("material.ambient", FROG_COLOR);
+        modelShader.setVec3("material.diffuse", FROG_COLOR);
         for (const Tower& t : towers)
         {
-            modelShader.setMat4("model", towerModelMatrix(gridModel, t.col, t.row, t.rotation, towerFlipAngle(t)));
-            towerModel.Draw(modelShader);
-        }
-
-        // anteprima: la rana semitrasparente sulla cella sotto il mouse, solo se lì si può piazzare.
-        // Si disegna DOPO le torri opache: il blending mescola il colore del frammento con quello
-        // già presente nel framebuffer, quindi ciò che sta "dietro" deve essere già stato disegnato.
-        if (showPreview)
-        {
-            modelShader.setFloat("alpha", PREVIEW_ALPHA);
-            modelShader.setMat4("model", towerModelMatrix(gridModel, hoverCol, hoverRow, previewRotation, 0.0f));
+            modelShader.setMat4("model", towerModelMatrix(t.col, t.row, t.rotation, towerFlipAngle(t)));
             towerModel.Draw(modelShader);
         }
 
         // nemici -> modello 3D (fungo) con lo stesso shader toon delle rane, ma tutto rosso.
         // Il depth test è ancora acceso: anche i funghi sono 3D e hanno bisogno dello z-buffer.
         // ---------------------------------------------------------------
-        modelShader.setFloat("alpha", 1.0f);   // opachi (l'anteprima sopra l'aveva abbassato)
-        modelShader.setVec3("material.ambient", 0.9f, 0.1f, 0.1f);   // rosso
-        modelShader.setVec3("material.diffuse", 0.9f, 0.1f, 0.1f);
+        modelShader.setVec3("material.ambient", ENEMY_COLOR);
+        modelShader.setVec3("material.diffuse", ENEMY_COLOR);
         for (const Enemy& e : enemies)
         {
             // si disegnano i nemici vivi e quelli sconfitti che stanno ancora cadendo
             if (!e.alive && e.deathTimer <= 0.0f) continue;
-            modelShader.setMat4("model", enemyModelMatrix(gridModel, e.position, enemyFallAngle(e)));
+            modelShader.setMat4("model", enemyModelMatrix(e.position, enemyFallAngle(e)));
             enemyModel.Draw(modelShader);
+        }
+
+        // anteprima: la rana semitrasparente sulla cella sotto il mouse, solo se lì si può piazzare.
+        // Si disegna PER ULTIMA, dopo rane e funghi opachi: il blending mescola il colore del frammento
+        // con quello già presente nel framebuffer, quindi ciò che sta "dietro" deve essere già disegnato.
+        // (Se un fungo venisse disegnato dopo, lo z-buffer lo scarterebbe dietro la rana "fantasma".)
+        if (showPreview)
+        {
+            modelShader.setVec3("material.ambient", FROG_COLOR);   // di nuovo verde (i funghi l'hanno cambiato)
+            modelShader.setVec3("material.diffuse", FROG_COLOR);
+            modelShader.setFloat("alpha", PREVIEW_ALPHA);
+            modelShader.setMat4("model", towerModelMatrix(hoverCol, hoverRow, previewRotation, 0.0f));
+            towerModel.Draw(modelShader);
         }
         glDisable(GL_DEPTH_TEST);
 
-        ourShader.use();   // si torna allo shader 2D per l'HUD
+        // HUD: si torna allo shader 2D, ma con una proiezione ortografica in pixel e senza camera
+        // (da demos/Text_Rendering): le scritte stanno "attaccate" allo schermo, non nel mondo.
+        ourShader.use();
+        ourShader.setMat4("projection", glm::ortho(0.0f, (float)fbW, 0.0f, (float)fbH));
+        ourShader.setMat4("view", glm::mat4(1.0f));
         glBindVertexArray(quadVAO);
 
         // HUD (testo) -> per ultimo, così sta sopra a tutto. Usa lo stesso shader 2D e lo stesso quadVAO:
@@ -449,6 +485,17 @@ int main()
         if (coins >= TOWER_COST) coinsColor = glm::vec3(1.0f, 0.85f, 0.2f); // giallo: si può comprare
         drawText(ourShader, coinsText, coinsPos, hudPixel, coinsColor);
 
+        // comandi in basso, più piccoli e grigi: a sinistra, al centro e a destra come le scritte in alto
+        float helpPixel = hudPixel * HELP_SCALE;
+        float helpY = 2.0f * helpPixel;                 // 2 pixel del font sopra il bordo in basso
+        glm::vec3 helpColor = glm::vec3(0.7f);          // grigio chiaro: si legge ma non disturba
+        std::string cameraHelp = "A/D: RUOTA GRIGLIA";
+        std::string rotateHelp = "R: RUOTA RANA";
+        std::string placeHelp  = "CLICK: PIAZZA";
+        drawText(ourShader, cameraHelp, glm::vec2(MARGIN, helpY), helpPixel, helpColor);
+        drawText(ourShader, rotateHelp, glm::vec2(fbW * 0.5f - textWidth(rotateHelp, helpPixel) * 0.5f, helpY), helpPixel, helpColor);
+        drawText(ourShader, placeHelp,  glm::vec2(fbW - MARGIN - textWidth(placeHelp, helpPixel), helpY), helpPixel, helpColor);
+
         // scritte al centro dello schermo: al massimo una alla volta
         float bannerPixel = hudPixel * BANNER_SCALE;
         if (gameState == VICTORY)
@@ -461,6 +508,7 @@ int main()
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
+    // libera le risorse e chiude GLFW (da Example 23)
     glDeleteVertexArrays(1, &gridVAO);
     glDeleteBuffers(1, &gridVBO);
     glDeleteVertexArrays(1, &quadVAO);
@@ -470,6 +518,7 @@ int main()
 }
 
 // glfw: quando la finestra cambia dimensione (dal sistema o dall'utente) viene chiamata questa funzione
+// (da Example 23)
 // -------------------------------------------------------------------------------
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -478,7 +527,7 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height)
     glViewport(0, 0, width, height);
 }
 
-// processInput: tasti controllati a ogni frame (Esc chiude la finestra)
+// processInput: tasti controllati a ogni frame (Esc chiude la finestra) (da Example 23)
 // -------------------------------------------------------------------------------
 void processInput(GLFWwindow* window)
 {
@@ -511,12 +560,19 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 
 // key_callback: GLFW la chiama una volta per ogni pressione/rilascio di un tasto.
 // A differenza di glfwGetKey in processInput (che dice se il tasto è giù in QUESTO frame),
-// qui riceviamo il singolo evento GLFW_PRESS: tenendo premuto R la rana ruota una volta sola.
+// qui riceviamo il singolo evento GLFW_PRESS: tenendo premuto un tasto si fa un solo passo.
+// R = ruota l'anteprima della rana, D / A = sposta la camera sul lato a destra / a sinistra.
 // -------------------------------------------------------------------------------
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods)
 {
-    if (key == GLFW_KEY_R && action == GLFW_PRESS)
+    if (action != GLFW_PRESS) return;
+
+    if (key == GLFW_KEY_R)
         previewRotation = (previewRotation + 1) % 4;   // 0 -> 1 -> 2 -> 3 -> 0
+    if (key == GLFW_KEY_D)
+        cameraSide = (cameraSide + 1) % 4;             // davanti -> destra -> dietro -> sinistra
+    if (key == GLFW_KEY_A)
+        cameraSide = (cameraSide + 3) % 4;             // +3 = -1 senza numeri negativi
 }
 
 // canPlaceTower: true se nella cella si può mettere una torre adesso: partita in corso,
@@ -576,25 +632,31 @@ void drawTowerRange(Shader& shader, const glm::mat4& gridModel, int col, int row
         int c = col + front.x * k;
         int r = row + front.y * k;
         if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
-        drawQuad(shader, gridModel, glm::vec2(c + 0.5f, r + 0.5f), 1.0f);
+        drawQuad(shader, gridModel, glm::vec2(c + 0.5f, r + 0.5f));
     }
+}
+
+// gridToWorld: punto in spazio griglia (x = colonna, y = riga, in celle) -> punto sul pavimento del mondo.
+// È la stessa trasformazione di gridModel, scritta per un punto solo: (x, y) -> (x, 0, -y).
+// -------------------------------------------------------------------------------
+glm::vec3 gridToWorld(glm::vec2 p)
+{
+    return glm::vec3(p.x, 0.0f, -p.y);
 }
 
 // towerModelMatrix: model matrix del modello 3D della torre nella cella (col, row),
 // girato di rotation quarti di giro e ribaltato all'indietro di flipAngle gradi (backflip, 0 = fermo).
-// Parte da gridModel come drawQuad: qui si ragiona in celle, ai pixel ci pensa gridModel.
 // -------------------------------------------------------------------------------
-glm::mat4 towerModelMatrix(const glm::mat4& gridModel, int col, int row, int rotation, float flipAngle)
+glm::mat4 towerModelMatrix(int col, int row, int rotation, float flipAngle)
 {
     // sul vertice agisce prima l'ultima trasformazione scritta, quindi si legge dal basso:
     // centra l'impronta -> backflip attorno al centro della rana (perno: sposta, ruota, rimetti)
-    // -> gira di rotation quarti di giro attorno a Y (verticale; angolo negativo = senso orario)
-    // -> +90° su X: l'alto della rana (+y) va verso l'osservatore (+z), la vediamo dall'alto
-    // -> scala da unità del modello a celle -> sposta al centro della cella -> gridModel (celle -> pixel).
-    glm::mat4 model = gridModel;
-    model = glm::translate(model, glm::vec3(col + 0.5f, row + 0.5f, 0.0f));
+    // -> gira di rotation quarti di giro attorno a Y (verticale; angolo negativo = senso orario visto dall'alto)
+    // -> alza i piedi a y = 0 -> scala da unità del modello a celle -> sposta al centro della cella.
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, gridToWorld(glm::vec2(col + 0.5f, row + 0.5f)));
     model = glm::scale(model, glm::vec3(TOWER_SIZE / TOWER_MODEL_SIZE));
-    model = glm::rotate(model, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    model = glm::translate(model, glm::vec3(0.0f, -TOWER_MODEL_BOTTOM_Y, 0.0f));          // piedi sul pavimento
     model = glm::rotate(model, glm::radians(-90.0f * rotation), glm::vec3(0.0f, 1.0f, 0.0f));
     model = glm::translate(model, glm::vec3(0.0f, TOWER_MODEL_CENTER_Y, 0.0f));             // perno: riporta il centro
     model = glm::rotate(model, glm::radians(flipAngle), glm::vec3(1.0f, 0.0f, 0.0f));       // backflip
@@ -607,17 +669,15 @@ glm::mat4 towerModelMatrix(const glm::mat4& gridModel, int col, int row, int rot
 // (spazio griglia, la stessa di Enemy::position: il fungo si muove in modo continuo, non a celle).
 // È la stessa idea di towerModelMatrix, senza rotazioni orizzontali né backflip.
 // -------------------------------------------------------------------------------
-glm::mat4 enemyModelMatrix(const glm::mat4& gridModel, glm::vec2 position, float fallAngle)
+glm::mat4 enemyModelMatrix(glm::vec2 position, float fallAngle)
 {
     // si legge dal basso, come per la rana:
-    // caduta attorno al piede (in Blender il piede è nell'origine; angolo positivo = cade a sinistra)
-    // -> centra l'ingombro -> (90 - TILT)° su X: come la rana, ma inclinato all'indietro
-    //    di ENEMY_TILT_DEG, così si vede anche il gambo -> scala in celle -> sposta nella posizione.
-    glm::mat4 model = gridModel;
-    model = glm::translate(model, glm::vec3(position, 0.0f));
+    // caduta attorno al piede (in Blender il piede è nell'origine; angolo positivo = cade verso -x, a sinistra)
+    // -> centra l'impronta in x e z -> scala da unità del modello a celle -> sposta nella posizione.
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, gridToWorld(position));
     model = glm::scale(model, glm::vec3(ENEMY_SIZE / ENEMY_MODEL_SIZE));
-    model = glm::rotate(model, glm::radians(90.0f - ENEMY_TILT_DEG), glm::vec3(1.0f, 0.0f, 0.0f));
-    model = glm::translate(model, glm::vec3(-ENEMY_MODEL_CENTER_X, -ENEMY_MODEL_CENTER_Y, -ENEMY_MODEL_CENTER_Z));
+    model = glm::translate(model, glm::vec3(-ENEMY_MODEL_CENTER_X, 0.0f, -ENEMY_MODEL_CENTER_Z));
     model = glm::rotate(model, glm::radians(fallAngle), glm::vec3(0.0f, 0.0f, 1.0f));   // caduta
     return model;
 }
@@ -774,39 +834,58 @@ void makePath()
     pathCells.push_back(waypoints.back());
 }
 
-// screenToCell: posizione del mouse -> cella. Punti finestra -> pixel framebuffer (Retina x2) -> cella. false = fuori griglia
+// screenToCell: cella del pavimento sotto il mouse (false = fuori dalla griglia).
+// È la pipeline percorsa AL CONTRARIO (ray casting visto a lezione): dal punto sullo schermo si ricostruisce
+// il raggio che parte dalla camera, e si cerca dove tocca il pavimento y = 0.
 // ------------------------------------------------------------------------------
 bool screenToCell(GLFWwindow* window, int& col, int& row)
 {
+    // 1) mouse (punti della finestra, origine in alto a sinistra) -> NDC [-1, 1] (y verso l'alto).
+    //    Si usa la dimensione della finestra e non del framebuffer: il mouse è in punti anche su Retina.
     double xpos, ypos;
     glfwGetCursorPos(window, &xpos, &ypos);
-    int winW, winH, fbW, fbH;
+    int winW, winH;
     glfwGetWindowSize(window, &winW, &winH);
-    glfwGetFramebufferSize(window, &fbW, &fbH);
-    float px = (float)xpos * fbW / winW;
-    float py = fbH - (float)ypos * fbH / winH;   // y del mouse va verso il basso -> si inverte
+    if (winW == 0 || winH == 0) return false;   // finestra ridotta a icona
+    float ndcX = 2.0f * (float)xpos / winW - 1.0f;
+    float ndcY = 1.0f - 2.0f * (float)ypos / winH;
 
-    // pixel -> cella: tolgo l'origine e divido per il lato
-    col = (int)std::floor((px - origin.x) / cell);
-    row = (int)std::floor((py - origin.y) / cell);
+    // 2) NDC -> mondo con l'inversa di projection * view: un punto sul near plane (z = -1)
+    //    e uno sul far plane (z = +1). Poi la divisione prospettica al contrario (si divide per w).
+    glm::mat4 invVP = glm::inverse(projection * view);
+    glm::vec4 pNear = invVP * glm::vec4(ndcX, ndcY, -1.0f, 1.0f);
+    glm::vec4 pFar  = invVP * glm::vec4(ndcX, ndcY,  1.0f, 1.0f);
+    pNear /= pNear.w;
+    pFar  /= pFar.w;
+
+    // 3) raggio da pNear verso pFar; tocca il pavimento quando y = 0: pNear.y + t * dir.y = 0
+    glm::vec3 dir = glm::vec3(pFar - pNear);
+    if (std::fabs(dir.y) < 1e-6f) return false;   // raggio parallelo al pavimento: non lo tocca mai
+    float t = -pNear.y / dir.y;
+    if (t < 0.0f) return false;                   // il raggio sale: il pavimento è dietro la camera
+    glm::vec3 hit = glm::vec3(pNear) + t * dir;
+
+    // 4) punto del pavimento -> cella (l'inverso di gridToWorld: colonna = x, riga = -z)
+    col = (int)std::floor(hit.x);
+    row = (int)std::floor(-hit.z);
     return col >= 0 && col < GRID_COLS && row >= 0 && row < GRID_ROWS;
 }
 
-// drawQuad: disegna il quad unitario; pos e size in celle (il quadVAO deve essere già bindato)
-// model = gridModel * translate * scale
+// drawQuad: disegna il quad unitario (lato 1) centrato in pos (il quadVAO deve essere già bindato).
+// pos è nelle unità di baseModel: celle se baseModel = gridModel (pavimento),
+// pixel del font se baseModel = textModel (scritte dell'HUD). In entrambi i casi il quad è grande 1 unità.
+// model = baseModel * translate
 // ------------------------------------------------------------------------------
-void drawQuad(Shader& shader, const glm::mat4& gridModel, glm::vec2 pos, float size)
+void drawQuad(Shader& shader, const glm::mat4& baseModel, glm::vec2 pos)
 {
-    glm::mat4 model = gridModel;
+    glm::mat4 model = baseModel;
     model = glm::translate(model, glm::vec3(pos, 0.0f));
-    model = glm::scale(model, glm::vec3(size, size, 1.0f));
     shader.setMat4("model", model);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-// ==============================================================================
-// STATO DELLA PARTITA
-// ==============================================================================
+// stato della partita
+// -------------------
 
 // anyEnemyFalling: true se almeno un nemico sconfitto sta ancora facendo l'animazione di caduta.
 // ------------------------------------------------------------------------------
@@ -842,10 +921,10 @@ void updateGameState()
                                // la logica si fermerebbe e il fungo resterebbe "congelato" a metà caduta
 }
 
-// ==============================================================================
-// TESTO A SCHERMO (font bitmap 5x7)
-// ==============================================================================
-// Niente librerie di testo né texture: ogni carattere è una griglia di 5 colonne x 7 righe,
+// testo a schermo (font bitmap 5x7)
+// ---------------------------------
+// Scritto per questo gioco: la demo Text_Rendering usa FreeType, qui invece niente librerie
+// di testo né texture: ogni carattere è una griglia di 5 colonne x 7 righe,
 // scritta qui sotto come 7 stringhe ('#' = pixel acceso, '.' = spento), dalla riga in ALTO.
 // Per disegnare un carattere si disegna un quadratino (il quadVAO di sempre) per ogni '#'.
 // Sono necessari pochi quad per lettera (circa 15): con poche scritte a schermo va benissimo.
@@ -863,13 +942,18 @@ const Glyph FONT[] = {
     { 'D', { "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####." } },
     { 'E', { "#####", "#....", "#....", "####.", "#....", "#....", "#####" } },
     { 'F', { "#####", "#....", "#....", "####.", "#....", "#....", "#...." } },
+    { 'G', { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###." } },
     { 'I', { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." } },
+    { 'K', { "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#" } },
+    { 'L', { "#....", "#....", "#....", "#....", "#....", "#....", "#####" } },
     { 'M', { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" } },
     { 'N', { "#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#" } },
     { 'O', { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+    { 'P', { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." } },
     { 'R', { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" } },
     { 'S', { ".####", "#....", "#....", ".###.", "....#", "....#", "####." } },
     { 'T', { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." } },
+    { 'U', { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
     { 'V', { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." } },
     { 'Z', { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" } },
     { '0', { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." } },
@@ -883,6 +967,7 @@ const Glyph FONT[] = {
     { '8', { ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." } },
     { '9', { ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.." } },
     { ':', { ".....", "..#..", "..#..", ".....", "..#..", "..#..", "....." } },
+    { '/', { "....#", "....#", "...#.", "..#..", ".#...", "#....", "#...." } },
 };
 const int FONT_SIZE = sizeof(FONT) / sizeof(FONT[0]);   // numero di caratteri nella tabella
 
@@ -900,7 +985,7 @@ float textWidth(const std::string& text, float pixel)
 // pixel = lato di un "pixel" del font, in pixel del framebuffer (dimensione del testo)
 // Lo shader 2D deve essere attivo e il quadVAO bindato.
 //
-// Trucco: costruiamo una model matrix "spazio testo" esattamente come gridModel per la griglia:
+// Trucco: costruiamo una model matrix "spazio testo" (translate + scale, come un quad qualsiasi):
 // 1 unità = 1 pixel del font, origine nell'angolo in basso a sinistra della scritta.
 // Così ogni pixel acceso si disegna con drawQuad, passando il suo centro (colonna + 0.5, riga + 0.5).
 // ------------------------------------------------------------------------------
@@ -929,7 +1014,7 @@ void drawText(Shader& shader, const std::string& text, glm::vec2 pos, float pixe
                     // rows[0] è la riga in ALTO, ma in spazio testo y cresce verso l'alto:
                     // la riga r si trova all'altezza (GLYPH_H - 1 - r)
                     float y = (float)(GLYPH_H - 1 - r);
-                    drawQuad(shader, textModel, glm::vec2(x0 + c + 0.5f, y + 0.5f), 1.0f);
+                    drawQuad(shader, textModel, glm::vec2(x0 + c + 0.5f, y + 0.5f));
                 }
     }
 }
@@ -948,7 +1033,7 @@ void drawBanner(Shader& shader, const std::string& text, int fbW, int fbH, float
 
     // fascia nera semitrasparente (stessa trasparenza del range: uniform alpha)
     shader.setVec3("color", glm::vec3(0.0f));   // nero
-    shader.setFloat("alpha", 0.6f);             // 0.6 = quanto copre la fascia
+    shader.setFloat("alpha", BANNER_ALPHA);
     shader.setMat4("model", band);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     shader.setFloat("alpha", 1.0f);             // il testo è opaco
