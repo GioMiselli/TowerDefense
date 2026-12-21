@@ -4,3 +4,4 @@ TowerDefense.exe
 Debug/
 Release/
 .DS_Store
+.cache/

@@ -1,7 +1,4 @@
-// COSA FA:         classe Model delle slide LAB 9.2: legge un file 3D (.obj) con Assimp, visita
-//                  i nodi della scena (processNode) e converte ogni aiMesh in una Mesh (processMesh).
-// DOVE SI COLLOCA: rendering, fase di setup (caricamento del modello) + draw call di tutte le sue mesh.
-// CON CHI PARLA:   usa Mesh (mesh.h), Assimp, stb_image (per le texture); usato da TowerDefense.cpp.
+// Classe Model delle slide LAB 9.2: carica un modello con Assimp e lo divide in Mesh.
 #ifndef MODEL_H
 #define MODEL_H
 
@@ -29,8 +26,7 @@ public:
     std::vector<Mesh>    meshes;
     std::string directory;                 // cartella del .obj: le texture si cercano lì
 
-    // costruttore: carica subito il modello. std::string const& (non char*) per accettare
-    // le stringhe letterali (vedi "Problemi tipici" della guida di importazione).
+    // std::string const& e non char*, così accetta anche le stringhe letterali
     Model(std::string const& path)
     {
         loadModel(path);
@@ -44,14 +40,14 @@ public:
     }
 
 private:
-    // loadModel: Assimp legge il file e lo trasforma in una aiScene (albero di nodi + mesh)
+    // Assimp legge il file e lo trasforma in una aiScene (albero di nodi + mesh)
     void loadModel(std::string const& path)
     {
         Assimp::Importer importer;
         // Triangulate: tutto diventa triangoli. GenSmoothNormals: crea normali solo se mancano.
         // FlipUVs: in OpenGL la v delle texture va dal basso verso l'alto.
         const aiScene* scene = importer.ReadFile(path,
-            aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_CalcTangentSpace);
+            aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs);
         if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
         {
             std::cout << "ERROR::ASSIMP:: " << importer.GetErrorString() << std::endl;
@@ -63,7 +59,7 @@ private:
         std::cout << "Modello caricato: " << path << " (" << meshes.size() << " mesh)" << std::endl;
     }
 
-    // processNode: ricorsiva. Ogni nodo contiene indici verso scene->mMeshes; poi si scende nei figli.
+    // ricorsiva. Ogni nodo contiene indici verso scene->mMeshes; poi si scende nei figli.
     void processNode(aiNode* node, const aiScene* scene)
     {
         for (unsigned int i = 0; i < node->mNumMeshes; i++)
@@ -75,7 +71,7 @@ private:
             processNode(node->mChildren[i], scene);
     }
 
-    // processMesh: copia vertici, indici e texture di una aiMesh nelle nostre struct
+    // copia vertici, indici e texture di una aiMesh nelle nostre struct
     Mesh processMesh(aiMesh* mesh, const aiScene* scene)
     {
         std::vector<Vertex> vertices;
@@ -117,7 +113,7 @@ private:
         return Mesh(vertices, indices, textures);
     }
 
-    // loadMaterialTextures: carica le texture di un certo tipo, riusando quelle già caricate
+    // carica le texture di un certo tipo, riusando quelle già caricate
     std::vector<Texture> loadMaterialTextures(aiMaterial* mat, aiTextureType type, std::string typeName)
     {
         std::vector<Texture> textures;
@@ -149,11 +145,8 @@ private:
     }
 };
 
-// TextureFromFile: carica un'immagine dalla cartella del modello e crea la texture OpenGL.
-// inline: la funzione è definita in un header, così non si duplica se l'header è incluso più volte.
-// NB: aiProcess_FlipUVs capovolge già le UV. Se altrove si usa stbi_set_flip_vertically_on_load(true)
-// (come fa loadTexture in TowerDefense.cpp) le texture del modello risulterebbero capovolte due volte:
-// qui lo disattiviamo esplicitamente prima di caricare.
+// inline perché è definita in un header.
+// aiProcess_FlipUVs capovolge già le UV, quindi qui stb_image non deve capovolgere l'immagine.
 inline unsigned int TextureFromFile(const char* path, const std::string& directory)
 {
     std::string filename = directory + '/' + std::string(path);

@@ -1,8 +1,7 @@
 #version 330 core
-// Fragment shader dei modelli 3D: Phong di Example 23 (shader.fs) reso TOON (lezione L07).
-// FRAGMENT PROCESSING: per ogni frammento si calcolano ambient + diffuse + specular,
-// poi diffuse e specular vengono "quantizzati" in pochi livelli -> fasce di colore piatte.
-// Le righe che non vengono da Example 23 sono marcate [MODIFICA].
+// Phong di Example 23 (shader.fs) trasformato in toon shading (lezione L07):
+// diffuse e specular vengono ridotti a pochi livelli, così il colore viene a fasce.
+// Le righe cambiate rispetto a Example 23 sono marcate [MODIFICA].
 out vec4 FragColor;
 
 struct Material {

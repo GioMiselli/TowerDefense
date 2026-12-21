@@ -1,10 +1,8 @@
 #version 330 core
-// Vertex shader dei modelli 3D: copia di Example 23 (shader.vs).
-// VERTEX PROCESSING: porta posizione e normale in world space (1 unità = 1 cella)
-// e le passa al rasterizzatore, che le interpola per ogni frammento.
+// Vertex shader dei modelli 3D, preso da Example 23 (shader.vs)
 layout (location = 0) in vec3 aPos;       // Vertex.Position (mesh.h)
 layout (location = 1) in vec3 aNormal;    // Vertex.Normal   (mesh.h)
-// location 2 = Vertex.TexCoords: non dichiarata perché la rana non ha texture.
+// location 2 (TexCoords) non serve finché i modelli non hanno texture
 
 out vec3 FragPos;
 out vec3 Normal;

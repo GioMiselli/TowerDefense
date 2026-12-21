@@ -1,7 +1,4 @@
-// COSA FA:         classe Mesh delle slide LAB 9.2 (Assimp): tiene i vertici, gli indici e le texture
-//                  di UNA mesh già letta da Assimp, li carica sulla GPU (VAO/VBO/EBO) e la disegna.
-// DOVE SI COLLOCA: rendering, fase di setup (caricamento dati sulla GPU) + draw call.
-// CON CHI PARLA:   viene creata da Model (model.h); usa Shader (shader_s.h) per impostare i sampler.
+// Classe Mesh delle slide LAB 9.2: vertici, indici e texture di una mesh, caricati in VAO/VBO/EBO.
 #ifndef MESH_H
 #define MESH_H
 
@@ -47,9 +44,9 @@ public:
         setupMesh();
     }
 
-    // Draw: collega ogni texture a una texture unit e la assegna al sampler
+    // collega ogni texture a una texture unit e la assegna al sampler
     // "material.texture_diffuseN" / "material.texture_specularN", poi disegna i triangoli.
-    // Se la mesh non ha texture (come la rana) il ciclo non fa nulla: il colore lo decide lo shader.
+    // Senza texture (come la rana) il ciclo non fa nulla e il colore lo decide lo shader.
     void Draw(Shader& shader)
     {
         unsigned int diffuseNr = 1;
@@ -79,7 +76,7 @@ public:
 private:
     unsigned int VBO, EBO;
 
-    // setupMesh: crea VAO, VBO, EBO e descrive il layout di Vertex al vertex shader
+    // crea VAO, VBO, EBO e descrive il layout di Vertex al vertex shader
     void setupMesh()
     {
         glGenVertexArrays(1, &VAO);
